@@ -38,9 +38,12 @@ export const HOMOLOGATED_LABS = [
       'CRBM 13696',
       'CRBM-MG 14.430',
       'CRBM 14430',
+      'CRBM-30321',
+      'CRBM 30321',
       'GABRIELLA C. MELO PARREIRA',
       'TAMARA CAMILA MENDES',
       'DEBORA ROCHA SOARES',
+      'STEFANY NEVES',
       'Rua Tiradentes, 2887',
       'Bairro Industrial, Contagem',
       'Contagem/MG',
@@ -52,6 +55,13 @@ export const HOMOLOGATED_LABS = [
       '120-DIALIZE / HD',
       'DIALIZE / HD - S1T1',
       'DIALIZE / APD'
+    ],
+    // Assinaturas estruturais da camada de texto do sistema do Labicon (independente do logo/rodapé em imagem)
+    assinaturasEstruturais: [
+      { tokens: ['NOME SOCIAL', 'REQUISICAO', 'ESTE EXAME POSSUI ASSINATURA ELETRONICA AVANCADA'] },
+      { tokens: ['NOME SOCIAL', 'REQUISICAO', 'LIBERADO ELETRONICAMENTE EM', 'CRBM'] },
+      { tokens: ['A ACEITACAO DESTE RESULTADO ESTA CONDICIONADA A VERIFICACAO DE SUA AUTENTICIDADE', 'ESTE EXAME POSSUI ASSINATURA ELETRONICA AVANCADA'] },
+      { tokens: ['COLETADO EM', 'LIBERADO ELETRONICAMENTE EM', 'ESTE EXAME POSSUI ASSINATURA ELETRONICA AVANCADA', 'VALORES DE REFERENCIA'] }
     ],
     examesHomologados: [
       'Hb', 'Ht', 'Leucócitos', 'Plaquetas', 'Ca', 'P', 'FA', 'Glicemia',
@@ -159,24 +169,102 @@ export const HOMOLOGATED_LABS = [
 ];
 
 /**
- * Detecta se o texto ou conjunto de páginas pertence a um laboratório homologado
+ * Normaliza texto para comparação resiliente (sem acentos, maiúsculas e espaços colapsados)
  */
-export function detectLaboratoryProfile(fullText = '') {
-  if (!fullText) return null;
-  const upper = fullText.toUpperCase();
+export function normalizeLabMatchText(str = '') {
+  return String(str)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
-  // Prioriza laboratórios de análises clínicas regionais específicos antes de laboratórios de apoio geral e mapas colunares
+/**
+ * Mescla perfis homologados nativos com templates aprendidos/persistidos no Firestore
+ */
+export function mergeLabProfiles(customTemplates = []) {
+  const map = new Map();
+
+  HOMOLOGATED_LABS.forEach(lab => {
+    map.set(lab.id, { ...lab });
+  });
+
+  if (Array.isArray(customTemplates)) {
+    customTemplates.forEach(tpl => {
+      if (!tpl || !tpl.id) return;
+      const existing = map.get(tpl.id);
+      if (existing) {
+        const mergedSigs = Array.from(new Set([
+          ...(existing.assinaturas || []),
+          ...(Array.isArray(tpl.assinaturas) ? tpl.assinaturas : [])
+        ]));
+        const mergedExams = Array.from(new Set([
+          ...(existing.examesHomologados || []),
+          ...(Array.isArray(tpl.examesHomologados) ? tpl.examesHomologados : [])
+        ]));
+        map.set(tpl.id, {
+          ...existing,
+          ...tpl,
+          assinaturas: mergedSigs,
+          assinaturasEstruturais: existing.assinaturasEstruturais || tpl.assinaturasEstruturais,
+          examesHomologados: mergedExams,
+          totalExames: Math.max(existing.totalExames || 0, mergedExams.length)
+        });
+      } else {
+        map.set(tpl.id, {
+          ...tpl,
+          status: tpl.status || 'APRENDIDO',
+          confianca: tpl.confianca || '100%',
+          examesHomologados: Array.isArray(tpl.examesHomologados) ? tpl.examesHomologados : []
+        });
+      }
+    });
+  }
+
+  return Array.from(map.values());
+}
+
+/**
+ * Detecta se o texto ou conjunto de páginas pertence a um laboratório homologado ou aprendido
+ */
+export function detectLaboratoryProfile(fullText = '', customTemplates = []) {
+  if (!fullText) return null;
+  const normText = normalizeLabMatchText(fullText);
+
+  // Prioriza laboratórios regionais específicos e templates customizados antes de laboratórios de apoio geral e mapas colunares
   const priorityOrder = ['labicon', 'hermes-pardini', 'db-diagnosticos', 'dialsist-mapao'];
-  const orderedLabs = [...HOMOLOGATED_LABS].sort((a, b) => {
+  const allLabs = mergeLabProfiles(customTemplates);
+  const orderedLabs = [...allLabs].sort((a, b) => {
     const idxA = priorityOrder.indexOf(a.id);
     const idxB = priorityOrder.indexOf(b.id);
-    return (idxA !== -1 ? idxA : 99) - (idxB !== -1 ? idxB : 99);
+    // Templates aprendidos pelo usuário têm prioridade antes de fallbacks genéricos de apoio (db-diagnosticos)
+    const rankA = idxA !== -1 ? idxA : 1.5;
+    const rankB = idxB !== -1 ? idxB : 1.5;
+    return rankA - rankB;
   });
 
   for (const lab of orderedLabs) {
-    for (const sig of lab.assinaturas) {
-      if (upper.includes(sig.toUpperCase())) {
-        return lab;
+    // 1. Verifica assinaturas estruturais (combinação de tokens exclusivos do layout na camada de texto)
+    if (Array.isArray(lab.assinaturasEstruturais)) {
+      for (const entry of lab.assinaturasEstruturais) {
+        const tokenGroup = Array.isArray(entry) ? entry : entry?.tokens;
+        if (Array.isArray(tokenGroup) && tokenGroup.length > 0) {
+          const allMatch = tokenGroup.every(tok => normText.includes(normalizeLabMatchText(tok)));
+          if (allMatch) {
+            return lab;
+          }
+        }
+      }
+    }
+
+    // 2. Verifica assinaturas textuais individuais
+    if (Array.isArray(lab.assinaturas)) {
+      for (const sig of lab.assinaturas) {
+        const normSig = normalizeLabMatchText(sig);
+        if (normSig && normText.includes(normSig)) {
+          return lab;
+        }
       }
     }
   }

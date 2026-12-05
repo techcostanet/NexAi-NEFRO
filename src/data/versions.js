@@ -1,5 +1,13 @@
 export const SYSTEM_CHANGELOG = [
   {
+    "version": "1.1.135",
+    "date": "04/12/2026",
+    "title": "Memoria persistente de laboratorios no Firestore, blindagem definitiva do par...",
+    "highlights": [
+      "Memoria persistente de laboratorios no Firestore, blindagem definitiva do parser Labicon e mesclagem inteligente por data"
+    ]
+  },
+  {
     "version": "1.1.134",
     "date": "14/11/2026",
     "title": "Enriquecimento de dados cadastrais, TRS e desfechos de 33 pacientes do Salao ...",

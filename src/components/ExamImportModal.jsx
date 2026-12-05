@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { 
   X, 
   UploadCloud, 
@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { parseExamFile, commitImportedExams } from '../services/examImportService';
 import { HOMOLOGATED_LABS } from '../data/labProfiles';
+import { getLabTemplates, saveLearnedLabTemplate } from '../services/labTemplateService';
 import { useAuth } from '../context/AuthContext';
 
 export default function ExamImportModal({ 
@@ -40,18 +41,40 @@ export default function ExamImportModal({
   const [error, setError] = useState('');
   const [showLabRegistryModal, setShowLabRegistryModal] = useState(false);
   const [labSearchTerm, setLabSearchTerm] = useState('');
+  const [labsRegistry, setLabsRegistry] = useState(HOMOLOGATED_LABS);
 
-  // Filtro de laboratórios homologados para o modal informativo
+  // Estado de aprendizado de novo laboratório no Cloud Firestore
+  const [learnLabName, setLearnLabName] = useState('');
+  const [learnLabSignature, setLearnLabSignature] = useState('');
+  const [learningLab, setLearningLab] = useState(false);
+
+  // Carrega templates aprendidos/homologados do Cloud Firestore ao abrir
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    getLabTemplates()
+      .then((list) => {
+        if (active && Array.isArray(list) && list.length > 0) {
+          setLabsRegistry(list);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
+  // Filtro de laboratórios homologados/aprendidos para o modal informativo
   const filteredLabs = useMemo(() => {
-    if (!labSearchTerm.trim()) return HOMOLOGATED_LABS;
+    if (!labSearchTerm.trim()) return labsRegistry;
     const term = labSearchTerm.toLowerCase();
-    return HOMOLOGATED_LABS.filter(lab => {
+    return labsRegistry.filter(lab => {
       const matchName = lab.nome?.toLowerCase().includes(term);
       const matchCity = lab.cidade?.toLowerCase().includes(term);
       const matchExam = lab.examesHomologados?.some(ex => ex.toLowerCase().includes(term));
       return matchName || matchCity || matchExam;
     });
-  }, [labSearchTerm]);
+  }, [labSearchTerm, labsRegistry]);
 
   // Dados pós-processamento
   const [parsedData, setParsedData] = useState(null);
@@ -103,16 +126,32 @@ export default function ExamImportModal({
 
       setParsedData(result);
       setGlobalDate(result.dataSugerida || new Date().toISOString().split('T')[0]);
+      setLearnLabName('');
+      setLearnLabSignature('');
 
       // Se foi aberto de dentro do prontuário com um paciente pré-selecionado
       if (preselectedPatientId) {
         const found = patients.find(p => p.id === preselectedPatientId);
-        if (found && result.registros.length === 1) {
-          result.registros[0].pacienteId = found.id;
-          result.registros[0].pacienteNome = found.nome;
-          result.registros[0].statusMatch = 'EXACT_OR_HIGH';
-          result.registros[0].confianca = 100;
-          result.registros[0].confirmado = true;
+        if (found) {
+          if (result.registros.length === 1) {
+            result.registros[0].pacienteId = found.id;
+            result.registros[0].pacienteNome = found.nome;
+            result.registros[0].statusMatch = 'EXACT_OR_HIGH';
+            result.registros[0].confianca = 100;
+            result.registros[0].confirmado = true;
+          } else if (result.registros.length > 1 && patients.length === 1) {
+            const cleanTargetCpf = String(found.cpf || '').replace(/\D/g, '');
+            result.registros.forEach(reg => {
+              const cleanRecCpf = String(reg.cpf || '').replace(/\D/g, '');
+              if ((cleanTargetCpf && cleanRecCpf === cleanTargetCpf) || reg.confianca >= 55) {
+                reg.pacienteId = found.id;
+                reg.pacienteNome = found.nome;
+                reg.statusMatch = 'EXACT_OR_HIGH';
+                reg.confianca = 100;
+                reg.confirmado = true;
+              }
+            });
+          }
         }
       }
 
@@ -209,12 +248,47 @@ export default function ExamImportModal({
     }
   };
 
+  const handleSaveLearnedLab = async () => {
+    if (!learnLabName.trim()) {
+      setError('Informe o nome do laboratório para memorizar.');
+      return;
+    }
+    try {
+      setLearningLab(true);
+      setError('');
+      const sigs = learnLabSignature
+        .split(/[;\n]/)
+        .map(s => s.trim())
+        .filter(Boolean);
+
+      const saved = await saveLearnedLabTemplate({
+        nome: learnLabName.trim(),
+        assinaturas: sigs.length > 0 ? sigs : [learnLabName.trim().toUpperCase()],
+        learnedBy: currentUser?.displayName || currentUser?.email || 'Médico'
+      });
+
+      const refreshed = await getLabTemplates(true);
+      setLabsRegistry(refreshed);
+      setSuccessMessage(`Laboratório "${saved.nome}" memorizado no Cloud Firestore!`);
+
+      if (selectedFile) {
+        await handleFileSelected(selectedFile);
+      }
+    } catch (err) {
+      setError('Erro ao memorizar laboratório: ' + (err.message || err));
+    } finally {
+      setLearningLab(false);
+    }
+  };
+
   const handleReset = () => {
     setSelectedFile(null);
     setParsedData(null);
     setRecords([]);
     setError('');
     setSuccessMessage('');
+    setLearnLabName('');
+    setLearnLabSignature('');
   };
 
   const confirmedCount = records.filter(r => r.confirmado && r.pacienteId).length;
@@ -286,7 +360,7 @@ export default function ExamImportModal({
               <span>🧪</span>
               <span className="font-semibold text-slate-700 hidden sm:inline">Laboratórios</span>
               <span className="badge" style={{ background: '#dcfce7', color: '#15803d', fontSize: '0.68rem', padding: '1px 6px', fontWeight: 'bold' }}>
-                {HOMOLOGATED_LABS.length}
+                {labsRegistry.length}
               </span>
             </button>
 
@@ -484,6 +558,67 @@ export default function ExamImportModal({
               </div>
             )}
 
+            {/* Aviso + Aprendizado no Cloud Firestore quando o laboratório ainda não é conhecido */}
+            {!parsedData?.laboratorioDetectado && selectedFile?.name?.toLowerCase().endsWith('.pdf') && (
+              <div
+                style={{
+                  background: '#fffbeb',
+                  border: '1px solid #fcd34d',
+                  borderRadius: '12px',
+                  padding: '0.7rem 1rem',
+                  marginBottom: '0.75rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '0.6rem',
+                  flexShrink: 0
+                }}
+              >
+                <div style={{ flex: '1 1 260px' }}>
+                  <div style={{ fontWeight: '700', fontSize: '0.82rem', color: '#92400e' }}>
+                    {records.length === 0
+                      ? 'Nenhum exame extraído automaticamente deste PDF'
+                      : 'Laboratório ainda não catalogado na nuvem'}
+                  </div>
+                  <p style={{ margin: 0, fontSize: '0.72rem', color: '#b45309' }}>
+                    {parsedData?.diagnostico?.caracteresExtraidos < 30
+                      ? 'Este PDF parece ser uma imagem escaneada com pouco texto selecionável.'
+                      : 'Informe o nome do laboratório e uma palavra do cabeçalho para memorizá-lo no Firestore.'}
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                  <input
+                    type="text"
+                    className="input-field"
+                    placeholder="Nome do laboratório"
+                    value={learnLabName}
+                    onChange={(e) => setLearnLabName(e.target.value)}
+                    style={{ padding: '0.3rem 0.55rem', fontSize: '0.75rem', width: '155px', background: '#ffffff' }}
+                  />
+                  <input
+                    type="text"
+                    className="input-field"
+                    placeholder="Texto identificador (opcional)"
+                    value={learnLabSignature}
+                    onChange={(e) => setLearnLabSignature(e.target.value)}
+                    style={{ padding: '0.3rem 0.55rem', fontSize: '0.75rem', width: '185px', background: '#ffffff' }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={handleSaveLearnedLab}
+                    disabled={learningLab || !learnLabName.trim()}
+                    style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '5px' }}
+                  >
+                    {learningLab ? <Loader2 className="animate-spin" size={13} /> : <Save size={13} />}
+                    <span>Memorizar</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Tabela de Reconciliação com Scroll Independente e Cabeçalho Fixo */}
             <div 
               className="custom-scrollbar"
@@ -606,14 +741,16 @@ export default function ExamImportModal({
                             ) : (
                               examKeys.map(key => {
                                 const labels = {
-                                  hb: 'Hb', ht: 'Ht', ca: 'Cálcio', fosforo: 'Fósforo',
+                                  hb: 'Hb', ht: 'Ht', hemacias: 'Hemác.', ca: 'Cálcio', fosforo: 'Fósforo',
                                   glicemia: 'Glicemia', tgp: 'TGP', tgo: 'TGO',
                                   ureiaPre: 'Ureia Pré', ureiaPos: 'Ureia Pós',
                                   k: 'K⁺', na: 'Na⁺', hba1c: 'HbA1c',
                                   pth: 'PTH', ferritina: 'Ferritina', ist: 'IST',
                                   vitD: 'Vit D', fa: 'FA', ktv: 'Kt/V',
-                                  creatinina: 'Creat.', albumina: 'Alb.', pcr: 'PCR',
+                                  creatinina: 'Creat.', albumina: 'Alb.', proteinasTotais: 'Prot. Tot.', pcr: 'PCR',
                                   ferro: 'Ferro', transferrina: 'Transf.', aluminio: 'Alumínio',
+                                  colesterol: 'Colest.', hdl: 'HDL', ldl: 'LDL', triglicerides: 'Triglic.',
+                                  tsh: 'TSH', t4: 'T4 Livre', acidoUrico: 'Ác. Úrico',
                                   leucocitos: 'Leucóc.', plaquetas: 'Plaquetas',
                                   grupoSanguineo: 'Grupo', fatorRh: 'Rh',
                                   hiv: 'HIV', hbsag: 'HBsAg', antiHcv: 'Anti-HCV', antiHbc: 'Anti-HBc', antiHbs: 'Anti-HBs'
@@ -840,7 +977,7 @@ export default function ExamImportModal({
               </div>
 
               <span style={{ fontSize: '0.74rem', color: '#64748b', fontWeight: '500' }}>
-                {filteredLabs.length} de {HOMOLOGATED_LABS.length} laboratórios
+                {filteredLabs.length} de {labsRegistry.length} laboratórios
               </span>
             </div>
 

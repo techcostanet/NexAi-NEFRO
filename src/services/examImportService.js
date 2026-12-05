@@ -5,7 +5,8 @@ import { createWorker } from 'tesseract.js';
 import { savePatientExam } from './patientService.js';
 import { db } from '../config/firebase.js';
 import { collection, addDoc } from 'firebase/firestore';
-import { HOMOLOGATED_LABS, detectLaboratoryProfile } from '../data/labProfiles.js';
+import { detectLaboratoryProfile, normalizeLabMatchText } from '../data/labProfiles.js';
+import { getLabTemplates } from './labTemplateService.js';
 
 // Configuração do Worker local do PDF.js (empacotado localmente sem dependência de CDN externa)
 if (typeof window !== 'undefined' && pdfjsLib) {
@@ -47,7 +48,15 @@ export const EXAM_ALIASES = {
   tgo: ['tgo', 'ast', 'transaminase glutamico oxalacetica', 'transaminase oxalacetica', 'aspartato aminotransferase', 'ast/tgo', 'ast tgo'],
   aluminio: ['aluminio', 'aluminio serico', 'al'],
   leucocitos: ['leucocitos', 'serie branca leucocitos', 'leucocitos totais'],
+  hemacias: ['hemacias', 'eritrocitos', 'serie vermelha hemacias'],
   plaquetas: ['plaquetas', 'contagem de plaquetas', 'plaquetas totais'],
+  colesterol: ['colesterol', 'colesterol total'],
+  hdl: ['hdl', 'colesterol hdl', 'hdl colesterol'],
+  ldl: ['ldl', 'colesterol ldl', 'ldl colesterol'],
+  triglicerides: ['triglicerides', 'triglicerideos'],
+  tsh: ['tsh', 'tireoestimulante', 'hormonio tireoestimulante'],
+  t4: ['t4', 't4 livre', 'tiroxina livre'],
+  acidoUrico: ['acido urico'],
   hbsag: ['hbsag', 'hbsag hepatite b', 'hepatite b hbsag', 'antigeno australia', 'antigeno de superficie hepatite b'],
   antiHbs: ['anti hbs', 'anti-hbs', 'hbs anti', 'hbs, anti', 'hbs anti hepatite b', 'anticorpo anti hbs'],
   antiHcv: ['anti hcv', 'anti-hcv', 'hepatite c anti hcv', 'hepatite c - anti hcv'],
@@ -439,10 +448,10 @@ export function matchPatientInList(scannedName, patientsList = []) {
     }
   }
 
-  // 2. Limpa rótulos de cabeçalhos de prontuário
+  // 2. Limpa rótulos de cabeçalhos de prontuário (com delimitadores \b para não cortar nomes com 'RG', 'Data', etc.)
   let cleanName = rawScannedStr
-    .replace(/(?:Nome|Nome Social|Paciente|Cliente)[\s.:_]+/gi, ' ')
-    .replace(/(?:Data Nasc|Data|CPF|RG|Nasc|Sexo|Convenio|Entrada|Idade|Requisicao|Solicitante)[\s.:_].*$/gi, ' ')
+    .replace(/(?:^|\b)(?:Nome\s+Social|Nome|Paciente|Cliente)[\s.:_]+/gi, ' ')
+    .replace(/(?:\bData\s*Nasc|\bDt\.?\s*Nasc|\bD\.Nasc|\bData|\bCPF|\bRG|\bNasc|\bSexo|\bConv[eê]nio|\bEntrada|\bIdade|\bRequisi[çc][aã]o|\bPedido|\bApoiado|\bSolicitante)\b[\s.:_].*$/gi, ' ')
     .trim();
 
   let bestMatch = null;
@@ -907,55 +916,86 @@ export function parseDialsistExamMap(pagesLines, patientsList = [], detectedGlob
 }
 
 /**
- * 🔬 PARSER CIRÚRGICO ESPECIALISTA - LABICON LABORATÓRIO (Perfil Homologado)
- * Processa laudos individuais e multi-páginas do Labicon com 100% de precisão nos 22+ parâmetros
+ * Extrai nome, CPF, requisição e data de coleta do cabeçalho de uma página de laudo
+ * usando delimitadores de palavra (\b) para evitar cortes em nomes com "RG", "Data", etc.
  */
-export function parseLabiconReport(pagesLines, patientsList = [], detectedGlobalDate = null) {
-  const patientBuckets = [];
-  let currentBucket = null;
+function extractPatientHeaderFromLines(lines = []) {
+  let pageCpf = null;
+  let pageNome = null;
+  let pageDate = null;
+  let pageReq = null;
 
-  for (const { pageNum, lines } of pagesLines) {
-    let pageCpf = null;
-    let pageNome = null;
-    let pageDate = null;
-    let pageReq = null;
+  const stopBoundaries = '(?:\\bData\\s*Nasc|\\bDt\\.?\\s*Nasc|\\bD\\.Nasc|\\bData|\\bCPF|\\bRG|\\bNasc|\\bSexo|\\bConv[eê]nio|\\bEntrada|\\bIdade|\\bRequisi[çc][aã]o|\\bPedido|\\bApoiado|\\bSolicitante|$)';
+  const officialNameRegex = new RegExp(`(?:^|\\s)Nome[.:_\\s]+([A-ZÀ-Úa-zà-ú'\\-\\s.]+?)(?=\\s*${stopBoundaries})`, 'i');
+  const fallbackNameRegex = new RegExp(`(?:^|\\s)(?:Nome\\s+Social|Paciente|Cliente)[.:_\\s]+([A-ZÀ-Úa-zà-ú'\\-\\s.]+?)(?=\\s*${stopBoundaries})`, 'i');
 
-    for (const line of lines) {
-      if (!pageCpf) {
-        const m = line.match(/CPF[.:_\s]+(\d{3}\.?\d{3}\.?\d{3}-?\d{2}|\d{11})/i);
-        if (m) pageCpf = m[1].trim();
+  for (const line of lines) {
+    if (!pageCpf) {
+      const m = line.match(/\bCPF[.:_\s]+(\d{3}\.?\d{3}\.?\d{3}-?\d{2}|\d{11})/i);
+      if (m) pageCpf = m[1].trim();
+    }
+
+    if (!pageNome) {
+      const mOficial = line.match(officialNameRegex);
+      if (mOficial && mOficial[1].trim().length >= 3 && !mOficial[1].toLowerCase().includes('social')) {
+        pageNome = mOficial[1].trim();
       }
-      if (!pageNome) {
-        const m = line.match(/(?:^|\s)Nome[.:_\s]+([A-ZÀ-Úa-z\s]+?)(?=\s*(?:Data|CPF|RG|Nasc|Sexo|Convenio|Entrada|Idade|Requisicao|Solicitante|$))/i);
-        if (m && m[1].trim().length >= 3 && !m[1].toLowerCase().includes("social")) {
-          pageNome = m[1].trim();
-        }
-      }
-      if (!pageReq) {
-        const m = line.match(/Requisi[çc][aã]o[.:_\s]+(\d+)/i);
-        if (m) pageReq = m[1].trim();
-      }
-      if (!pageDate) {
-        const m = line.match(/Coletado\s+em[.:_\s]+(\d{1,2}[\/\.-]\d{1,2}[\/\.-]\d{2,4})/i);
-        if (m) {
-          let [_, d, mo, y] = m[1].match(/(\d{1,2})[\/\.-](\d{1,2})[\/\.-](\d{2,4})/);
-          if (y.length === 2) y = "20" + y;
-          pageDate = `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
-        }
-      }
+    }
+
+    if (!pageReq) {
+      const m = line.match(/(?:Pedido|Requisi[çc][aã]o)[.:_\s]+(\d+)/i);
+      if (m) pageReq = m[1].trim();
     }
 
     if (!pageDate) {
-      for (const line of lines) {
-        const m = line.match(/Entrada[.:_\s]+(\d{1,2}[\/\.-]\d{1,2}[\/\.-]\d{2,4})/i);
-        if (m) {
-          let [_, d, mo, y] = m[1].match(/(\d{1,2})[\/\.-](\d{1,2})[\/\.-](\d{2,4})/);
-          if (y.length === 2) y = "20" + y;
-          pageDate = `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
-          break;
-        }
+      const m = line.match(/Coletado\s+em[\s.:_(\[]+(\d{1,2}[\/\.-]\d{1,2}[\/\.-]\d{2,4})/i) ||
+                line.match(/Data\s+(?:da\s+)?coleta[.:_\s]+(\d{1,2}[\/\.-]\d{1,2}[\/\.-]\d{2,4})/i) ||
+                line.match(/Dt\.\s*Cadastro[.:_\s]+(\d{1,2}[\/\.-]\d{1,2}[\/\.-]\d{2,4})/i);
+      if (m) {
+        let [_, d, mo, y] = m[1].match(/(\d{1,2})[\/\.-](\d{1,2})[\/\.-](\d{2,4})/);
+        if (y.length === 2) y = '20' + y;
+        pageDate = `${y}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`;
       }
     }
+  }
+
+  if (!pageNome) {
+    for (const line of lines) {
+      const mGen = line.match(fallbackNameRegex);
+      if (mGen && mGen[1].trim().length >= 3) {
+        pageNome = mGen[1].trim();
+        break;
+      }
+    }
+  }
+
+  if (!pageDate) {
+    for (const line of lines) {
+      if (/Data\s*Nasc|Dt\.?\s*Nasc/i.test(line)) continue;
+      const m = line.match(/(?:\bEntrada|\bData)[.:_\s]+(\d{1,2}[\/\.-]\d{1,2}[\/\.-]\d{2,4})/i);
+      if (m) {
+        let [_, d, mo, y] = m[1].match(/(\d{1,2})[\/\.-](\d{1,2})[\/\.-](\d{2,4})/);
+        if (y.length === 2) y = '20' + y;
+        pageDate = `${y}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`;
+        break;
+      }
+    }
+  }
+
+  return { pageCpf, pageNome, pageDate, pageReq };
+}
+
+/**
+ * 🔬 PARSER CIRÚRGICO ESPECIALISTA - LABICON LABORATÓRIO (Perfil Homologado)
+ * Processa laudos individuais e multi-páginas do Labicon com 100% de precisão nos 25+ parâmetros,
+ * blindado contra interpretações pós-laudo, nomes com 'RG', sobrenomes com 'AST' e material com 'Sódio'.
+ */
+export function parseLabiconReport(pagesLines, patientsList = [], detectedGlobalDate = null, customExamAliases = {}) {
+  const patientBuckets = [];
+  let currentBucket = null;
+
+  for (const { lines } of pagesLines) {
+    const { pageCpf, pageNome, pageDate, pageReq } = extractPatientHeaderFromLines(lines);
 
     const isDifferent = currentBucket && (
       (pageCpf && currentBucket.cpf && pageCpf.replace(/\D/g, '') !== currentBucket.cpf.replace(/\D/g, '')) ||
@@ -980,45 +1020,113 @@ export function parseLabiconReport(pagesLines, patientsList = [], detectedGlobal
     }
   }
 
+  const NON_EXAM_SUBHEADERS = new Set([
+    'ERITROGRAMA', 'LEUCOGRAMA', 'SERIE VERMELHA', 'SERIE BRANCA', 'PLAQUETAS',
+    'VALORES DE REFERENCIA', 'VALOR DE REFERENCIA', 'INTERPRETACAO', 'OBSERVACOES',
+    'RESULTADOS ANTERIORES', 'GLOBULINAS', 'ADULTOS', 'CRIANCA', 'CRIANCAS', 'MULHERES', 'HOMENS'
+  ]);
+
+  const SERO_KEYS = new Set(["hbsag", "antiHbs", "antiHcv", "antiHbc", "hiv"]);
+
   // Agora extrai os exames para cada bucket de paciente
   const registros = [];
   patientBuckets.forEach((bucket, idx) => {
     const exames = {};
     let activeExamKey = null;
+    let inBoilerplateSection = false;
 
     for (let i = 0; i < bucket.allLines.length; i++) {
       const line = bucket.allLines[i];
-      const normLine = line.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+      const normLine = line.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
+      if (!normLine) continue;
 
-      // Encerra exame ativo ao encontrar blocos de histórico anterior, recoleta, em andamento ou assinaturas
+      // 1. Linhas administrativas de cabeçalho/rodapé de página nunca devem ativar exames
       if (
-        normLine.includes("RESULTADOS ANTERIORES") || 
-        normLine.includes("LIBERADO ELETRONICAMENTE") || 
-        normLine.includes("ESTE EXAME POSSUI ASSINATURA") ||
-        normLine.includes("RT ISABEL DE LOURDES") ||
-        normLine.includes("CNPJ 13.150.241") ||
-        normLine.includes("EXAME EM ANDAMENTO") ||
-        normLine.includes("SOLICITACAO DE RECOLETA") ||
-        normLine.includes("RECOLETA") ||
-        normLine.includes("EM ANDAMENTO") ||
-        normLine.includes("AGUARDANDO RESULTADO")
+        normLine.startsWith("NOME SOCIAL") ||
+        normLine.startsWith("NOME.") ||
+        normLine.startsWith("NOME:") ||
+        normLine.startsWith("SOLICITANTE") ||
+        normLine.startsWith("CONVENIO") ||
+        normLine.startsWith("IMPRESSO EM") ||
+        normLine.startsWith("PAG.") ||
+        normLine.startsWith("PAG:") ||
+        normLine.startsWith("A ACEITACAO DESTE RESULTADO") ||
+        normLine.startsWith("ENDERECO ") ||
+        normLine.startsWith("RT ISABEL") ||
+        normLine.includes("CNPJ 13.150.241")
       ) {
-        activeExamKey = null;
         continue;
       }
 
-      // Linhas puras de "Valores de Referência" são apenas cabeçalho de coluna e não encerram o exame ativo
+      // 2. Fim explícito do bloco do exame atual (assinatura eletrônica encerra o bloco e libera o próximo exame)
+      if (
+        normLine.includes("LIBERADO ELETRONICAMENTE") ||
+        normLine.includes("ESTE EXAME POSSUI ASSINATURA")
+      ) {
+        activeExamKey = null;
+        inBoilerplateSection = false;
+        continue;
+      }
+
+      // 3. Seções de histórico anterior, recoleta, em andamento ou textos explicativos/interpretação pós-resultado
+      if (
+        normLine.includes("RESULTADOS ANTERIORES") ||
+        normLine.startsWith("INTERPRETACAO") ||
+        normLine.startsWith("OBSERVACOES:") ||
+        normLine === "OBSERVACOES" ||
+        normLine.includes("EXAME EM ANDAMENTO") ||
+        normLine.includes("SOLICITACAO DE RECOLETA") ||
+        normLine === "RECOLETA" ||
+        normLine.startsWith("RECOLETA ") ||
+        normLine.includes("AGUARDANDO RESULTADO")
+      ) {
+        activeExamKey = null;
+        inBoilerplateSection = true;
+        continue;
+      }
+
+      // 4. Linha "Material: ..." inicia metadados de um exame (pode vir antes ou depois do título)
+      if (normLine.startsWith("MATERIAL:") || normLine.startsWith("MATERIAL ")) {
+        inBoilerplateSection = false;
+        continue;
+      }
+
+      // Se estamos dentro de interpretação/observações/resultados anteriores, ignorar tudo até o próximo exame
+      if (inBoilerplateSection) {
+        // Caso não tenha havido linha de assinatura entre dois exames, permite retomar apenas em título limpo e inequívoco
+        const looksLikeCleanTitle =
+          !normLine.includes(":") &&
+          !normLine.includes("AMOSTRA") &&
+          !normLine.includes("REAGENTE") &&
+          !normLine.includes("HTTP") &&
+          !/^\d+[.)]/.test(normLine) &&
+          normLine.length >= 3 &&
+          normLine.length <= 50 &&
+          !NON_EXAM_SUBHEADERS.has(normLine);
+
+        if (!looksLikeCleanTitle || !matchHeaderToExamKey(line)) {
+          continue;
+        }
+        inBoilerplateSection = false;
+      }
+
+      // 5. Linhas auxiliares / metadados / notas internas do exame (nunca são títulos de exame)
       if (
         normLine === "VALORES DE REFERENCIA" ||
         normLine === "VALOR DE REFERENCIA" ||
         normLine.startsWith("VALORES DE REFERENCIA") ||
-        normLine.startsWith("VALOR DE REFERENCIA")
+        normLine.startsWith("VALOR DE REFERENCIA") ||
+        normLine.startsWith("METODO") ||
+        normLine.startsWith("EXAME REALIZADO EM PARCERIA") ||
+        normLine.startsWith("ATENCAO PARA NOVO") ||
+        normLine.startsWith("CONFORME DISPOSTO") ||
+        normLine.startsWith("GLICEMIA MEDIA ESTIMADA")
       ) {
         continue;
       }
 
       // Tipagem Sanguínea (Grupo Sanguíneo e Fator Rh)
-      if (normLine.includes("GRUPO SANGUINEO") || normLine.includes("GRUPO SANGUÍNEO")) {
+      if (normLine.includes("GRUPO SANGUINEO")) {
         const match = line.match(/GRUPO\s+SANGU[IÍ]NEO[\s.:_]+["']?\s*([ABO0][\+-]?)\s*["']?/i);
         if (match) exames.grupoSanguineo = match[1].replace('0', 'O');
       }
@@ -1033,7 +1141,11 @@ export function parseLabiconReport(pagesLines, patientsList = [], detectedGlobal
         exames.ktv = parseExamNumber(matchKtvInline[1]);
       }
 
-      // Hemograma
+      // Hemograma inline
+      const matchHemacias = line.match(/(?:^|\b)HEM[AÁ]CIAS[.:_\s]+([0-9]+[.,]?[0-9]*)/i);
+      if (matchHemacias && exames.hemacias === undefined) {
+        exames.hemacias = parseExamNumber(matchHemacias[1]);
+      }
       const matchHb = line.match(/(?:^|\b)HEMOGLOBINA[.:_\s]+([0-9]+[.,]?[0-9]*)/i);
       if (matchHb && exames.hb === undefined && !normLine.includes("GLICADA")) {
         exames.hb = parseExamNumber(matchHb[1]);
@@ -1051,7 +1163,7 @@ export function parseLabiconReport(pagesLines, patientsList = [], detectedGlobal
         exames.plaquetas = parseExamNumber(matchPlq[1]);
       }
 
-      // Ferro e IST
+      // Ferro e IST inline
       const matchFerro = line.match(/Ferro\s*s[eé]rico[.:_\s]+([0-9]+[.,]?[0-9]*)/i);
       if (matchFerro && exames.ferro === undefined) {
         exames.ferro = parseExamNumber(matchFerro[1]);
@@ -1063,156 +1175,177 @@ export function parseLabiconReport(pagesLines, patientsList = [], detectedGlobal
         if (activeExamKey === "ist") activeExamKey = null;
       }
 
-      // Albumina
-      const matchAlb = line.match(/ALBUMINA[.:_\s]+([0-9]+[.,]?[0-9]*)/i);
+      // Albumina inline
+      const matchAlb = line.match(/(?:^|\b)ALBUMINA[.:_\s]+([0-9]+[.,]?[0-9]*)/i);
       if (matchAlb && exames.albumina === undefined) {
         exames.albumina = parseExamNumber(matchAlb[1]);
         if (activeExamKey === "albumina") activeExamKey = null;
       }
 
-      // Hemoglobina Glicada HbA1c
+      // Hemoglobina Glicada HbA1c inline
       const matchHba1c = line.match(/Hemoglobina\s+Glicada[^%]*?[.:_\s]+([0-9]+[.,]?[0-9]*)\s*%/i);
       if (matchHba1c && exames.hba1c === undefined) {
         exames.hba1c = parseExamNumber(matchHba1c[1]);
         if (activeExamKey === "hba1c") activeExamKey = null;
       }
 
-      // Cabeçalhos de Exames Homologados do Labicon
-      if (
-        normLine === "DOSAGEM DE HEMOGLOBINA" ||
-        normLine === "HEMOGLOBINA" ||
-        normLine.startsWith("DOSAGEM DE HEMOGLOBINA")
-      ) {
-        activeExamKey = "hb";
-        continue;
-      }
-      if (
-        normLine === "HEMATOCRITO" ||
-        normLine === "HEMATÓCRITO" ||
-        normLine.startsWith("HEMATOCRITO") ||
-        normLine.startsWith("HEMATÓCRITO")
-      ) {
-        activeExamKey = "ht";
-        continue;
-      }
-      if (normLine === "CALCIO" || normLine.startsWith("CALCIO ") || normLine.includes("DOSAGEM DE CALCIO")) {
-        activeExamKey = "ca";
-        continue;
-      }
-      if (normLine === "FOSFATASE ALCALINA" || normLine.startsWith("FOSFATASE ALCALINA ") || normLine === "FA") {
-        activeExamKey = "fa";
-        continue;
-      }
-      if (normLine === "FOSFORO" || normLine.startsWith("FOSFORO ") || normLine.includes("DOSAGEM DE FOSFORO")) {
-        activeExamKey = "fosforo";
-        continue;
-      }
-      if (normLine.includes("GLICEMIA EM JEJUM") || normLine.includes("GLICEMIA DE JEJUM") || normLine === "GLICEMIA") {
-        activeExamKey = "glicemia";
-        continue;
-      }
-      if (normLine.includes("TRANSAMINASE GLUTAMICO PIRUVICA") || normLine.includes("TGP") || normLine.includes("ALT")) {
-        activeExamKey = "tgp";
-        continue;
-      }
-      if (normLine.includes("TRANSAMINASE GLUTAMICO OXALACETICA") || normLine.includes("TGO") || (normLine.includes("AST") && !normLine.includes("ASSINATURA"))) {
-        activeExamKey = "tgo";
-        continue;
-      }
-      if (normLine.includes("CREATININA") || normLine.includes("DOSAGEM DE CREATININA")) {
-        activeExamKey = "creatinina";
-        continue;
-      }
-      if (
-        normLine.includes("UREIA POS") ||
-        normLine.includes("UREIA PÓS") ||
-        normLine.includes("UREIA-POS") ||
-        normLine.includes("UREIA FINAL") ||
-        normLine.includes("UREIA APOS DIALISE")
-      ) {
-        activeExamKey = "ureiaPos";
-        continue;
-      }
-      if (normLine === "UREIA" || normLine.startsWith("UREIA ") || normLine.includes("DOSAGEM DE UREIA")) {
-        activeExamKey = "ureiaPre";
-        continue;
-      }
-      if (normLine.includes("VITAMINA D") || normLine.includes("25 DIHIDROXI") || normLine.includes("25-OH")) {
-        activeExamKey = "vitD";
-        continue;
-      }
-      if (normLine.includes("FERRITINA")) {
-        activeExamKey = "ferritina";
-        continue;
-      }
-      if ((normLine.includes("FERRO SERICO") || (normLine.includes("FERRO") && !normLine.includes("TRANSFERRINA"))) && !matchFerro) {
-        activeExamKey = "ferro";
-        continue;
-      }
-      if (normLine.includes("TRANSFERRINA") && !normLine.includes("SATURACAO")) {
-        activeExamKey = "transferrina";
-        continue;
-      }
-      if (normLine.includes("POTASSIO") || normLine.includes("POTÁSSIO")) {
-        activeExamKey = "k";
-        continue;
-      }
-      if (normLine.includes("SODIO") || normLine.includes("SÓDIO")) {
-        activeExamKey = "na";
-        continue;
-      }
-      if (normLine.includes("ALUMINIO") || normLine.includes("ALUMÍNIO")) {
-        activeExamKey = "aluminio";
-        continue;
-      }
-      if (normLine.includes("PROTEINA C REATIVA") || normLine === "PCR" || normLine.startsWith("PCR ")) {
-        activeExamKey = "pcr";
-        continue;
-      }
-      if (normLine.includes("BICARBONATO") || normLine.includes("RESERVA ALCALINA")) {
-        activeExamKey = "hco3";
-        continue;
-      }
-      if (normLine.includes("ALBUMINA") || normLine.includes("PROTEINAS TOTAIS E FRACOES")) {
-        activeExamKey = "albumina";
-        const mAlbInline = line.match(/Albumina[.:_\s]+([0-9]+[.,]?[0-9]*)/i);
-        if (mAlbInline && exames.albumina === undefined) {
-          exames.albumina = parseExamNumber(mAlbInline[1]);
-          activeExamKey = null;
+      // 6. Detecção de Cabeçalhos de Exames (somente linhas que não são de Resultado/Observação)
+      const isResultOrObsLine =
+        normLine.startsWith("RESULTADO") ||
+        normLine.startsWith("LEITURA") ||
+        normLine.startsWith("OBS:") ||
+        normLine.startsWith("OBSERVACAO");
+
+      if (!isResultOrObsLine) {
+        if (normLine === "DOSAGEM DE HEMOGLOBINA" || normLine === "HEMOGLOBINA" || normLine.startsWith("DOSAGEM DE HEMOGLOBINA")) {
+          activeExamKey = "hb";
+          continue;
         }
-        continue;
-      }
-      if (normLine.includes("PARATORMONIO") || normLine.includes("PTH")) {
-        activeExamKey = "pth";
-        continue;
-      }
-      if (normLine.includes("HBSAG")) {
-        activeExamKey = "hbsag";
-        continue;
-      }
-      if (normLine.includes("HBS, ANTI") || normLine.includes("ANTI HBS") || normLine.includes("HBS ANTI")) {
-        activeExamKey = "antiHbs";
-        continue;
-      }
-      if (normLine.includes("ANTI HCV") || normLine.includes("HEPATITE C")) {
-        activeExamKey = "antiHcv";
-        continue;
-      }
-      if (normLine.includes("ANTI HBC") || normLine.includes("HBC, ANTI")) {
-        activeExamKey = "antiHbc";
-        continue;
-      }
-      if (normLine.includes("HIV")) {
-        activeExamKey = "hiv";
-        continue;
+        if (normLine === "HEMATOCRITO" || normLine.startsWith("HEMATOCRITO")) {
+          activeExamKey = "ht";
+          continue;
+        }
+        if (normLine === "CALCIO" || normLine.startsWith("CALCIO ") || normLine.includes("DOSAGEM DE CALCIO")) {
+          activeExamKey = "ca";
+          continue;
+        }
+        if (normLine === "FOSFATASE ALCALINA" || normLine.startsWith("FOSFATASE ALCALINA ") || normLine === "FA") {
+          activeExamKey = "fa";
+          continue;
+        }
+        if (normLine === "FOSFORO" || normLine.startsWith("FOSFORO ") || normLine.includes("DOSAGEM DE FOSFORO")) {
+          activeExamKey = "fosforo";
+          continue;
+        }
+        if (normLine.includes("GLICEMIA EM JEJUM") || normLine.includes("GLICEMIA DE JEJUM") || normLine === "GLICEMIA") {
+          activeExamKey = "glicemia";
+          continue;
+        }
+        if (normLine.includes("TRANSAMINASE GLUTAMICO PIRUVICA") || /\bTGP\b/.test(normLine) || /\bALT\b/.test(normLine)) {
+          activeExamKey = "tgp";
+          continue;
+        }
+        if (normLine.includes("TRANSAMINASE GLUTAMICO OXALACETICA") || /\bTGO\b/.test(normLine) || /\bAST\b/.test(normLine)) {
+          activeExamKey = "tgo";
+          continue;
+        }
+        if (normLine === "CREATININA" || normLine.startsWith("CREATININA ") || normLine.includes("DOSAGEM DE CREATININA")) {
+          activeExamKey = "creatinina";
+          continue;
+        }
+        if (
+          normLine.includes("UREIA POS") ||
+          normLine.includes("UREIA-POS") ||
+          normLine.includes("UREIA FINAL") ||
+          normLine.includes("UREIA APOS DIALISE")
+        ) {
+          activeExamKey = "ureiaPos";
+          continue;
+        }
+        if (normLine === "UREIA" || normLine.startsWith("UREIA ") || normLine.includes("DOSAGEM DE UREIA")) {
+          activeExamKey = "ureiaPre";
+          continue;
+        }
+        if (normLine.includes("VITAMINA D") || normLine.includes("25 DIHIDROXI") || normLine.includes("25-OH")) {
+          activeExamKey = "vitD";
+          continue;
+        }
+        if (normLine === "FERRITINA" || normLine.startsWith("FERRITINA ") || normLine.includes("DOSAGEM DE FERRITINA")) {
+          activeExamKey = "ferritina";
+          continue;
+        }
+        if ((normLine.includes("FERRO SERICO") || (/\bFERRO\b/.test(normLine) && !normLine.includes("TRANSFERRINA"))) && !matchFerro) {
+          activeExamKey = "ferro";
+          continue;
+        }
+        if (normLine.includes("TRANSFERRINA") && !normLine.includes("SATURACAO")) {
+          activeExamKey = "transferrina";
+          continue;
+        }
+        if (normLine === "POTASSIO" || normLine.startsWith("POTASSIO ") || normLine.includes("DOSAGEM DE POTASSIO")) {
+          activeExamKey = "k";
+          continue;
+        }
+        if (normLine === "SODIO" || normLine.startsWith("SODIO ") || normLine.includes("DOSAGEM DE SODIO")) {
+          activeExamKey = "na";
+          continue;
+        }
+        if (normLine === "ALUMINIO" || normLine.startsWith("ALUMINIO ") || normLine.includes("DOSAGEM DE ALUMINIO")) {
+          activeExamKey = "aluminio";
+          continue;
+        }
+        if (normLine.includes("PROTEINA C REATIVA") || normLine === "PCR" || normLine.startsWith("PCR ")) {
+          activeExamKey = "pcr";
+          continue;
+        }
+        if (normLine.includes("BICARBONATO") || normLine.includes("RESERVA ALCALINA")) {
+          activeExamKey = "hco3";
+          continue;
+        }
+        if (normLine === "ALBUMINA" || normLine.startsWith("ALBUMINA ") || normLine.includes("PROTEINAS TOTAIS E FRACOES")) {
+          activeExamKey = "albumina";
+          continue;
+        }
+        if (normLine.includes("PARATORMONIO") || /\bPTH\b/.test(normLine)) {
+          activeExamKey = "pth";
+          continue;
+        }
+        if (normLine.includes("HBS, ANTI") || normLine.includes("ANTI HBS") || normLine.includes("ANTI-HBS") || normLine.includes("HBS ANTI")) {
+          activeExamKey = "antiHbs";
+          continue;
+        }
+        if (normLine.includes("HBSAG") && !normLine.includes("AMOSTRA")) {
+          activeExamKey = "hbsag";
+          continue;
+        }
+        if ((normLine.includes("ANTI HCV") || normLine.includes("ANTI-HCV") || normLine.includes("HEPATITE C")) && !normLine.includes("AMOSTRA")) {
+          activeExamKey = "antiHcv";
+          continue;
+        }
+        if ((normLine.includes("ANTI HBC") || normLine.includes("ANTI-HBC") || normLine.includes("HBC, ANTI")) && !normLine.includes("AMOSTRA")) {
+          activeExamKey = "antiHbc";
+          continue;
+        }
+        if (/\bHIV\b/.test(normLine) && !normLine.includes("AMOSTRA")) {
+          activeExamKey = "hiv";
+          continue;
+        }
+
+        // Fallback automático via dicionário completo de aliases (e aliases customizados do Firestore)
+        const isStandaloneTitle =
+          !line.includes(":") &&
+          !/^\d/.test(normLine) &&
+          normLine.length <= 65 &&
+          !NON_EXAM_SUBHEADERS.has(normLine) &&
+          !/\b(BASTONETES|SEGMENTADOS|EOSINOFILOS|BASOFILOS|LINFOCITOS|MONOCITOS|VCM|HCM|CHCM|RDW)\b/.test(normLine);
+
+        if (isStandaloneTitle) {
+          // Verifica aliases aprendidos primeiro
+          let matchedCustomKey = null;
+          if (customExamAliases && typeof customExamAliases === 'object') {
+            for (const [aliasPattern, targetKey] of Object.entries(customExamAliases)) {
+              if (normLine.includes(normalizeLabMatchText(aliasPattern))) {
+                matchedCustomKey = targetKey;
+                break;
+              }
+            }
+          }
+          const dictKey = matchedCustomKey || matchHeaderToExamKey(line);
+          if (dictKey) {
+            activeExamKey = dictKey;
+            continue;
+          }
+        }
       }
 
-      // Resultados de exame ativo
+      // 7. Captura de Resultados do exame ativo
       if (activeExamKey) {
-        if (["hbsag", "antiHbs", "antiHcv", "antiHbc", "hiv"].includes(activeExamKey)) {
+        if (SERO_KEYS.has(activeExamKey)) {
           const seroVal = parseSerologyValue(line, activeExamKey);
           if (seroVal) {
-            exames[activeExamKey] = seroVal;
+            if (exames[activeExamKey] === undefined) {
+              exames[activeExamKey] = seroVal;
+            }
             activeExamKey = null;
             continue;
           }
@@ -1222,8 +1355,10 @@ export function parseLabiconReport(pagesLines, patientsList = [], detectedGlobal
         if (matchRes) {
           const val = parseExamNumber(matchRes[1]);
           if (val !== null) {
-            exames[activeExamKey] = val;
-            activeExamKey = null; // Fecha imediatamente para evitar leituras de resultados anteriores
+            if (exames[activeExamKey] === undefined) {
+              exames[activeExamKey] = val;
+            }
+            activeExamKey = null;
             continue;
           }
         }
@@ -1233,7 +1368,9 @@ export function parseLabiconReport(pagesLines, patientsList = [], detectedGlobal
         if (matchDirect) {
           const val = parseExamNumber(matchDirect[1]);
           if (val !== null) {
-            exames[activeExamKey] = val;
+            if (exames[activeExamKey] === undefined) {
+              exames[activeExamKey] = val;
+            }
             activeExamKey = null;
             continue;
           }
@@ -1285,36 +1422,7 @@ export function parseDbDiagnosticosReport(pagesLines, patientsList = [], detecte
   let currentBucket = null;
 
   for (const { pageNum, lines } of pagesLines) {
-    let pageCpf = null;
-    let pageNome = null;
-    let pageDate = null;
-    let pageReq = null;
-
-    for (const line of lines) {
-      if (!pageCpf) {
-        const m = line.match(/CPF[.:_\s]+(\d{3}\.?\d{3}\.?\d{3}-?\d{2}|\d{11})/i);
-        if (m) pageCpf = m[1].trim();
-      }
-      if (!pageNome) {
-        const m = line.match(/(?:^|\s)(?:Paciente|Nome)[.:_\s]+([A-ZÀ-Úa-z\s]+?)(?=\s*(?:\bIdade\b|\bData\b|\bCPF\b|\bRG\b|\bDt\.\s*Nasc\b|\bD\.Nasc\b|\bSexo\b|\bConvenio\b|\bEntrada\b|\bPedido\b|\bApoiado\b|\bSolicitante\b|$))/i);
-        if (m && m[1].trim().length >= 3 && !m[1].toLowerCase().includes("social")) {
-          pageNome = m[1].trim();
-        }
-      }
-      if (!pageReq) {
-        const m = line.match(/(?:Pedido|Requisi[çc][aã]o)[.:_\s]+(\d+)/i);
-        if (m) pageReq = m[1].trim();
-      }
-      if (!pageDate) {
-        const m = line.match(/Coletado\s+em[\s.:_(\[]+(\d{1,2}[\/\.-]\d{1,2}[\/\.-]\d{2,4})/i) ||
-                  line.match(/Dt\.\s*Cadastro[.:_\s]+(\d{1,2}[\/\.-]\d{1,2}[\/\.-]\d{2,4})/i);
-        if (m) {
-          let [_, d, mo, y] = m[1].match(/(\d{1,2})[\/\.-](\d{1,2})[\/\.-](\d{2,4})/);
-          if (y.length === 2) y = "20" + y;
-          pageDate = `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
-        }
-      }
-    }
+    const { pageCpf, pageNome, pageDate, pageReq } = extractPatientHeaderFromLines(lines);
 
     const isDifferent = currentBucket && (
       (pageCpf && currentBucket.cpf && pageCpf.replace(/\D/g, '') !== currentBucket.cpf.replace(/\D/g, '')) ||
@@ -1642,6 +1750,7 @@ export async function parsePdfFile(file, patientsList = []) {
   const allLines = pagesLines.flatMap(p => p.lines);
   const fullTextUpper = allLines.join(' ').toUpperCase();
 
+  let usedOcr = false;
   // Se o PDF foi escaneado e não possui camada de texto nativa, ativa OCR óptico em canvas
   const totalChars = allLines.join('').trim().length;
   if (totalChars < 30 && pdf.numPages > 0 && typeof document !== 'undefined') {
@@ -1664,6 +1773,7 @@ export async function parsePdfFile(file, patientsList = []) {
       await worker.terminate();
 
       if (ocrPagesLines.some(p => p.lines.length > 0)) {
+        usedOcr = true;
         pagesLines.length = 0;
         pagesLines.push(...ocrPagesLines);
         allLines.length = 0;
@@ -1675,31 +1785,38 @@ export async function parsePdfFile(file, patientsList = []) {
   }
 
   const updatedFullText = allLines.join(' ').toUpperCase();
+  const normFullText = normalizeLabMatchText(updatedFullText);
+  const textoAmostra = allLines.slice(0, 25).join('\n');
+
+  // ================= CARREGAMENTO DA MEMÓRIA DE LABORATÓRIOS (CLOUD FIRESTORE `lab_templates`) =================
+  const labTemplates = await getLabTemplates();
+  const homologatedLab = detectLaboratoryProfile(updatedFullText, labTemplates);
 
   // ================= ESTRATÉGIA -1: DETECÇÃO DE LABORATÓRIO HOMOLOGADO (LABICON & OUTROS) =================
-  const homologatedLab = detectLaboratoryProfile(updatedFullText);
   const isLabiconDoc = (homologatedLab && homologatedLab.id === 'labicon') ||
-                       updatedFullText.includes('LABICON') ||
-                       updatedFullText.includes('13.150.241/0001-69') ||
-                       updatedFullText.includes('13150241000169') ||
-                       updatedFullText.includes('6855865') ||
-                       updatedFullText.includes('ISABEL ARAUJO GOBIRA') ||
-                       updatedFullText.includes('AMANDA GONCALVES XAVIER') ||
-                       updatedFullText.includes('AMANDA GONÇALVES XAVIER') ||
-                       updatedFullText.includes('GABRIELLA C. MELO PARREIRA') ||
-                       updatedFullText.includes('TAMARA CAMILA MENDES') ||
-                       updatedFullText.includes('DEBORA ROCHA SOARES') ||
-                       updatedFullText.includes('2565-5769');
+                       normFullText.includes('LABICON') ||
+                       normFullText.includes('13.150.241/0001-69') ||
+                       normFullText.includes('13150241000169') ||
+                       normFullText.includes('6855865') ||
+                       normFullText.includes('ISABEL ARAUJO GOBIRA') ||
+                       normFullText.includes('AMANDA GONCALVES XAVIER') ||
+                       normFullText.includes('GABRIELLA C. MELO PARREIRA') ||
+                       normFullText.includes('TAMARA CAMILA MENDES') ||
+                       normFullText.includes('DEBORA ROCHA SOARES') ||
+                       normFullText.includes('STEFANY NEVES') ||
+                       normFullText.includes('2565-5769') ||
+                       (normFullText.includes('NOME SOCIAL') && normFullText.includes('REQUISICAO') && normFullText.includes('ESTE EXAME POSSUI ASSINATURA ELETRONICA AVANCADA'));
 
   if (isLabiconDoc) {
-    const labiconResult = parseLabiconReport(pagesLines, patientsList, detectedGlobalDate);
+    const labiconResult = parseLabiconReport(pagesLines, patientsList, detectedGlobalDate, homologatedLab?.examAliases || {});
     if (labiconResult && labiconResult.registros?.length > 0) {
       return {
         tipoArquivo: `PDF - LABICON Laboratório (Homologado)`,
         laboratorioDetectado: homologatedLab || { id: 'labicon', nome: 'LABICON Laboratório', homologado: true, confianca: '100%' },
         dataSugerida: labiconResult.dataSugerida,
         totalIdentificados: labiconResult.registros.length,
-        registros: labiconResult.registros
+        registros: labiconResult.registros,
+        textoAmostra
       };
     }
   }
@@ -1746,13 +1863,13 @@ export async function parsePdfFile(file, patientsList = []) {
     }
   }
 
-  // ================= ESTRATÉGIA 1: LAUDO CLÍNICO LABORATORIAL =================
-  // Identifica se o documento é estruturado como laudo médico (cabeçalho com nome/CPF do paciente e blocos de exames)
+  // ================= ESTRATÉGIA 1: LAUDO CLÍNICO LABORATORIAL (GENÉRICO + TEMPLATES APRENDIDOS) =================
   const isClinicalReport = fullTextUpper.includes('RESULTADO') || 
                           fullTextUpper.includes('LAUDO') || 
                           fullTextUpper.includes('LABORAT') || 
                           fullTextUpper.includes('VALORES DE REFER') ||
-                          fullTextUpper.includes('COLETADO EM');
+                          fullTextUpper.includes('COLETADO EM') ||
+                          (homologatedLab && homologatedLab.tipoLayout === 'LAUDO_CLINICO_MULTIPAGINAS');
 
   if (isClinicalReport) {
     // Agrupa laudos por paciente (trata páginas 1 a N do mesmo paciente como 1 único registro)
@@ -1760,39 +1877,7 @@ export async function parsePdfFile(file, patientsList = []) {
     let currentReport = null;
 
     for (const { pageNum, lines } of pagesLines) {
-      let pagePatientName = null;
-      let pageCpf = null;
-      let pageDate = null;
-
-      // 1. Extração do Cabeçalho da Página
-      for (const line of lines) {
-        // Detecta CPF
-        if (!pageCpf) {
-          const matchCpf = line.match(/(?:CPF)[\s.:_]+(\d{3}\.?\d{3}\.?\d{3}-?\d{2}|\d{11})/i);
-          if (matchCpf) pageCpf = matchCpf[1].trim();
-        }
-
-        // Detecta Nome do Paciente no cabeçalho (dando prioridade ao Nome oficial sobre Nome Social)
-        const matchNomeOficial = line.match(/(?:^|\s)Nome[\s.:_]+([A-ZÀ-Úa-z\s]+?)(?=\s*(?:Data|CPF|RG|Nasc|Sexo|Convenio|Entrada|Idade|Requisicao|Solicitante|$))/i);
-        if (matchNomeOficial && matchNomeOficial[1].trim().length >= 3 && !matchNomeOficial[1].toLowerCase().includes('social')) {
-          pagePatientName = matchNomeOficial[1].trim();
-        } else if (!pagePatientName) {
-          const matchNomeGen = line.match(/(?:Nome\s+Social|Paciente|Cliente)[\s.:_]+([A-ZÀ-Úa-z\s]+?)(?=\s*(?:Data|CPF|RG|Nasc|Sexo|Convenio|Entrada|Idade|Requisicao|Solicitante|$))/i);
-          if (matchNomeGen && matchNomeGen[1].trim().length >= 3) {
-            pagePatientName = matchNomeGen[1].trim();
-          }
-        }
-
-        // Detecta Data da Coleta (prioridade máxima para Data Coleta)
-        if (!pageDate) {
-          const matchColeta = line.match(/(?:Coletado\s+em|Data\s+(?:da\s+)?coleta|Data\s*coleta)[\s.:_]+(\d{1,2}[\/\.-]\d{1,2}[\/\.-]\d{2,4})/i);
-          if (matchColeta) {
-            let [_, d, m, y] = matchColeta[1].match(/(\d{1,2})[\/\.-](\d{1,2})[\/\.-](\d{2,4})/);
-            if (y.length === 2) y = '20' + y;
-            pageDate = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
-          }
-        }
-      }
+      let { pageCpf, pageNome: pagePatientName, pageDate } = extractPatientHeaderFromLines(lines);
 
       // Se ainda não encontrou nome por rótulo, verifica as 10 primeiras linhas contra a lista de pacientes
       if (!pagePatientName && patientsList && patientsList.length > 0) {
@@ -1804,20 +1889,6 @@ export async function parsePdfFile(file, patientsList = []) {
               pagePatientName = m.patient.nome;
               break;
             }
-          }
-        }
-      }
-
-      // Fallback de data para Entrada ou Data do Laudo (ignorando estritamente Data Nasc)
-      if (!pageDate) {
-        for (const line of lines) {
-          if (/Data\s*Nasc/i.test(line)) continue;
-          const matchEntrada = line.match(/(?:Entrada|Data)[\s.:_]+(\d{1,2}[\/\.-]\d{1,2}[\/\.-]\d{2,4})/i);
-          if (matchEntrada) {
-            let [_, d, m, y] = matchEntrada[1].match(/(\d{1,2})[\/\.-](\d{1,2})[\/\.-](\d{2,4})/);
-            if (y.length === 2) y = '20' + y;
-            pageDate = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
-            break;
           }
         }
       }
@@ -1874,8 +1945,13 @@ export async function parsePdfFile(file, patientsList = []) {
         const line = lines[i];
         const normLine = normalizeString(line);
 
-        // Se encontrou seção de histórico / resultados anteriores, reseta exame ativo
-        if (normLine.includes('resultados anteriores') || normLine.includes('historico de resultados')) {
+        // Se encontrou seção de histórico / resultados anteriores / interpretação, reseta exame ativo
+        if (
+          normLine.includes('resultados anteriores') ||
+          normLine.includes('historico de resultados') ||
+          normLine.startsWith('interpretacao') ||
+          normLine.startsWith('observacoes')
+        ) {
           inReferenceSection = true;
           currentExamKey = null;
           continue;
@@ -1917,9 +1993,19 @@ export async function parsePdfFile(file, patientsList = []) {
         if (/AMOSTRA\s+N[AÃ]O\s+REAGENTE.*(?:ANTI-HCV|HEPATITE\s+C)/i.test(line)) currentReport.exames.antiHcv = 'Não Reagente';
         if (/AMOSTRA\s+N[AÃ]O\s+REAGENTE.*(?:ANTI-HBC)/i.test(line)) currentReport.exames.antiHbc = 'Não Reagente';
 
-        // Detecta cabeçalho de exame
-        const potentialExamKey = matchHeaderToExamKey(line);
-        if (potentialExamKey) {
+        // Detecta cabeçalho de exame (incluindo aliases customizados do Firestore)
+        let customMatchedKey = null;
+        if (homologatedLab?.examAliases) {
+          const normUpper = normalizeLabMatchText(line);
+          for (const [aliasPat, targetKey] of Object.entries(homologatedLab.examAliases)) {
+            if (normUpper.includes(normalizeLabMatchText(aliasPat))) {
+              customMatchedKey = targetKey;
+              break;
+            }
+          }
+        }
+        const potentialExamKey = customMatchedKey || matchHeaderToExamKey(line);
+        if (potentialExamKey && !normLine.startsWith('material') && !normLine.startsWith('metodo') && !normLine.startsWith('resultado')) {
           currentExamKey = potentialExamKey;
           inReferenceSection = false;
         }
@@ -2057,7 +2143,8 @@ export async function parsePdfFile(file, patientsList = []) {
         laboratorioDetectado: homologatedLab || null,
         dataSugerida: detectedGlobalDate || new Date().toISOString().split('T')[0],
         totalIdentificados: patientReports.length,
-        registros: patientReports
+        registros: patientReports,
+        textoAmostra
       };
     }
   }
@@ -2112,7 +2199,14 @@ export async function parsePdfFile(file, patientsList = []) {
     laboratorioDetectado: homologatedLab || null,
     dataSugerida: fallbackDate,
     totalIdentificados: results.length,
-    registros: results
+    registros: results,
+    textoAmostra,
+    diagnostico: {
+      paginas: pdf.numPages,
+      caracteresExtraidos: allLines.join('').trim().length,
+      usouOcr: usedOcr,
+      laboratorioReconhecido: Boolean(homologatedLab)
+    }
   };
 }
 

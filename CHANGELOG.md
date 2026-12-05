@@ -2,6 +2,10 @@
 
 Todas as alterações, melhorias e correções deste projeto são documentadas neste arquivo de forma cronológica e versionada.
 
+## [1.1.135] - 2026-12-05
+### Alterações
+- Memoria persistente de laboratorios no Firestore, blindagem definitiva do parser Labicon e mesclagem inteligente por data
+
 ## [1.1.134] - 2026-11-14
 ### Alterações
 - Enriquecimento de dados cadastrais, TRS e desfechos de 33 pacientes do Salao 1 da Dra Maria Tereza

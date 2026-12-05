@@ -520,6 +520,17 @@ export async function savePatientExam(patientId, examData, examIndex = null) {
   if (examIndex !== null && examIndex >= 0 && examIndex < historico.length) {
     // Atualiza exame existente
     historico[examIndex] = examRecord;
+  } else if (examData?.origem === 'IMPORTADOR_AUTOMATICO') {
+    // Na reimportação automática da mesma data (ex: laudo parcial que foi completado), mescla sem duplicar linha
+    const sameDateIdx = historico.findIndex(h => h && h.dataExame === examRecord.dataExame);
+    if (sameDateIdx >= 0) {
+      historico[sameDateIdx] = {
+        ...historico[sameDateIdx],
+        ...examRecord
+      };
+    } else {
+      historico.unshift(examRecord);
+    }
   } else {
     // Insere novo exame no início
     historico.unshift(examRecord);
