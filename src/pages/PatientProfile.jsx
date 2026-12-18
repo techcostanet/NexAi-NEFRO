@@ -2721,16 +2721,6 @@ export default function PatientProfile() {
                     {renderColetaBadge('vitD')}
                   </strong>
                 </div>
-                <div 
-                  className="flex justify-between items-center p-1.5 rounded-lg bg-slate-50"
-                  title={ultimosExamesDatas?.aluminio ? `Última coleta: ${safeFormatDate(ultimosExamesDatas.aluminio)} (Anual)` : 'Exame Anual — Meta: < 30 µg/L'}
-                >
-                  <span className="text-muted">Alumínio (Al):</span>
-                  <strong style={{ color: evaluateExam('aluminio', exames.aluminio).color, fontWeight: 'bold' }}>
-                    {exames.aluminio !== undefined && exames.aluminio !== null && exames.aluminio !== '' ? `${exames.aluminio} µg/L` : '-'} <span className="text-muted font-normal text-2xs">(&lt;30 • Anual)</span>
-                    {renderColetaBadge('aluminio')}
-                  </strong>
-                </div>
               </div>
             </div>
 
@@ -2796,6 +2786,16 @@ export default function PatientProfile() {
                     </div>
                   );
                 })()}
+                <div 
+                  className="flex justify-between items-center p-1.5 rounded-lg bg-slate-50"
+                  title={ultimosExamesDatas?.aluminio ? `Última coleta: ${safeFormatDate(ultimosExamesDatas.aluminio)} (Anual)` : 'Exame Anual — Meta: < 30 µg/L'}
+                >
+                  <span className="text-muted">Alumínio (Al):</span>
+                  <strong style={{ color: evaluateExam('aluminio', exames.aluminio).color, fontWeight: 'bold' }}>
+                    {exames.aluminio !== undefined && exames.aluminio !== null && exames.aluminio !== '' ? `${exames.aluminio} µg/L` : '-'} <span className="text-muted font-normal text-2xs">(&lt;30 • Anual)</span>
+                    {renderColetaBadge('aluminio')}
+                  </strong>
+                </div>
               </div>
             </div>
 

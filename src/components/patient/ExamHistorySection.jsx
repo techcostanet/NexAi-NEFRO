@@ -54,9 +54,9 @@ export const DEFAULT_COLUMN_ORDER = [
   'ist_ferritina',
   'pth_fa',
   'p_ca',
-  'aluminio',
   'k_hco3',
   'ktv_ur',
+  'aluminio',
   'alb_pcr',
   'glic_hba1c',
   'tgp_tgo'

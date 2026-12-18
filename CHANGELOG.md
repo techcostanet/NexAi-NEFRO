@@ -2,6 +2,10 @@
 
 Todas as alterações, melhorias e correções deste projeto são documentadas neste arquivo de forma cronológica e versionada.
 
+## [1.1.138] - 2026-12-18
+### Alterações
+- Move o exame anual de Alumínio (Al) do card de Distúrbio Mineral Ósseo para o card de Adequação Dialítica no prontuário, no formulário manual de exames e na ordem padrão do histórico
+
 ## [1.1.137] - 2026-12-18
 ### Alterações
 - Adiciona suporte completo ao exame anual de Alumínio Sérico (Al / Alu em µg/L) no formulário manual (Metabolismo Ósseo), prontuário, histórico, gráfico de tendência, evolução mensal, relatórios e exportação XLSX

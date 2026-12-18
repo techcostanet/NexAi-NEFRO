@@ -467,20 +467,6 @@ export default function ExamFormModal({ isOpen, onClose, patientId, examToEdit, 
                 />
                 <span className="text-xs text-muted" style={{ fontSize: '0.68rem' }}>Meta: 40 - 130</span>
               </div>
-
-              <div>
-                <label className="text-xs font-semibold mb-1 block" style={{ color: '#78350f' }}>
-                  Alumínio (Al)
-                </label>
-                <input 
-                  type="text" 
-                  className="input-field" 
-                  placeholder="µg/L (Ex: 12)"
-                  value={formData.aluminio}
-                  onChange={(e) => setFormData(prev => ({ ...prev, aluminio: e.target.value }))}
-                />
-                <span className="text-xs text-muted" style={{ fontSize: '0.68rem' }}>Meta: &lt; 30 µg/L • Anual</span>
-              </div>
             </div>
           </div>
 
@@ -605,6 +591,20 @@ export default function ExamFormModal({ isOpen, onClose, patientId, examToEdit, 
                   onChange={(e) => setFormData(prev => ({ ...prev, ureiaPos: e.target.value }))}
                 />
                 <span className="text-xs text-muted" style={{ fontSize: '0.68rem' }}>Pós-diálise</span>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold mb-1 block" style={{ color: '#064e3b' }}>
+                  Alumínio (Al)
+                </label>
+                <input 
+                  type="text" 
+                  className="input-field" 
+                  placeholder="µg/L (Ex: 12)"
+                  value={formData.aluminio}
+                  onChange={(e) => setFormData(prev => ({ ...prev, aluminio: e.target.value }))}
+                />
+                <span className="text-xs text-muted" style={{ fontSize: '0.68rem' }}>Meta: &lt; 30 µg/L • Anual</span>
               </div>
             </div>
           </div>

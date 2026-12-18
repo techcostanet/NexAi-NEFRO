@@ -1,5 +1,13 @@
 export const SYSTEM_CHANGELOG = [
   {
+    "version": "1.1.138",
+    "date": "18/12/2026",
+    "title": "Move Alumínio (Al) para o card de Adequação Dialítica",
+    "highlights": [
+      "Alumínio (Al) movido do Distúrbio Mineral Ósseo para Adequação Dialítica no prontuário, modal de lançamento e sequência padrão do histórico"
+    ]
+  },
+  {
     "version": "1.1.137",
     "date": "18/12/2026",
     "title": "Adiciona exame anual de Alumínio (Al) no cadastro, importação e histórico",
