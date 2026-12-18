@@ -723,11 +723,49 @@ export async function parseDocxFile(file, patientsList = []) {
  */
 export function parseDialsistExamMap(pagesLines, patientsList = [], detectedGlobalDate = null, fileName = '') {
   const DIALSIST_COL_MAP = {
-    'HB': 'hb', 'HCT': 'ht', 'FE': 'ferro', 'FERRIT': 'ferritina', 'ISTR': 'ist', 'TRANSF': 'transferrina',
-    'CAS': 'ca', 'P': 'fosforo', 'CAXP': 'caxp', 'PTH': 'pth', 'ALU': 'aluminio', 'FALC': 'fa',
-    'CR': 'creatinina', 'U1': 'ureiaPre', 'U2': 'ureiaPos', 'PRU': 'pru', 'KTV': 'ktv', 'K': 'k',
-    'ALB': 'albumina', 'TGP': 'tgp', 'GLIC': 'glicemia', 'VITD': 'vitD', 'HEM G': 'hba1c',
-    'SODIO': 'na', 'HBSA': 'hbsag', 'HBSAG': 'hbsag', 'HBS': 'antiHbs', 'HCV': 'antiHcv', 'HIV': 'hiv'
+    'HEM': 'hemacias',
+    'LEU': 'leucocitos',
+    'HB': 'hb',
+    'HCT': 'ht',
+    'FE': 'ferro',
+    'FERRIT': 'ferritina',
+    'ISTR': 'ist',
+    'TRANSF': 'transferrina',
+    'CAS': 'ca',
+    'CA': 'ca',
+    'CALCIO': 'ca',
+    'P': 'fosforo',
+    'CAXP': 'caxp',
+    'PTH': 'pth',
+    'ALU': 'aluminio',
+    'FALC': 'fa',
+    'CR': 'creatinina',
+    'U1': 'ureiaPre',
+    'U2': 'ureiaPos',
+    'PRU': 'pru',
+    'KTV': 'ktv',
+    'K': 'k',
+    'ALB': 'albumina',
+    'COL': 'colesterolTotal',
+    'HDL': 'hdl',
+    'LDL': 'ldl',
+    'TG': 'triglicerideos',
+    'TGP': 'tgp',
+    'GLIC': 'glicemia',
+    'VITD': 'vitD',
+    'TSH': 'tsh',
+    'HEM G': 'hba1c',
+    'HEMG': 'hba1c',
+    'HBA1C': 'hba1c',
+    'T4': 't4Livre',
+    'SODIO': 'na',
+    'SÓDIO': 'na',
+    'NA': 'na',
+    'HBSA': 'hbsag',
+    'HBSAG': 'hbsag',
+    'HBS': 'antiHbs',
+    'HCV': 'antiHcv',
+    'HIV': 'hiv'
   };
 
   // Coleta todas as linhas válidas de tabelas em todas as páginas
@@ -755,6 +793,22 @@ export function parseDialsistExamMap(pagesLines, patientsList = [], detectedGlob
     const headerItems = items.filter(it => Math.abs(it.transform[5] - headerY) <= 3 && it.str.trim());
     headerItems.sort((a, b) => a.transform[4] - b.transform[4]);
 
+    const headerCols = headerItems.map((h, idx) => {
+      const left = h.transform[4];
+      const width = h.width || 0;
+      const right = left + width;
+      const nextLeft = idx < headerItems.length - 1
+        ? headerItems[idx + 1].transform[4]
+        : right + 25;
+      return {
+        name: h.str.trim().toUpperCase().replace(/\s+/g, ' '),
+        left,
+        right,
+        center: (left + right) / 2,
+        nextLeft
+      };
+    });
+
     // Agrupa itens em linhas abaixo do cabeçalho
     const lineBuckets = {};
     items.forEach(it => {
@@ -766,7 +820,11 @@ export function parseDialsistExamMap(pagesLines, patientsList = [], detectedGlob
       const closeY = Object.keys(lineBuckets).find(k => Math.abs(k - y) <= 3);
       const key = closeY || y;
       if (!lineBuckets[key]) lineBuckets[key] = [];
-      lineBuckets[key].push({ str, x: Math.round(it.transform[4]) });
+      lineBuckets[key].push({
+        str,
+        x: it.transform[4],
+        width: it.width || 0
+      });
     });
 
     const sortedYs = Object.keys(lineBuckets).sort((a, b) => b - a);
@@ -795,7 +853,7 @@ export function parseDialsistExamMap(pagesLines, patientsList = [], detectedGlob
       const values = row.filter(it => it.x > 95);
 
       if (namePart || date || values.length > 0) {
-        allRows.push({ pageNum, y, namePart, date, values, headerItems });
+        allRows.push({ pageNum, y, namePart, date, values, headerItems, headerCols });
       }
     });
   });
@@ -849,32 +907,57 @@ export function parseDialsistExamMap(pagesLines, patientsList = [], detectedGlob
     const exames = {};
     p.rows.forEach(r => {
       r.values.forEach(v => {
-        let closestCol = null;
-        let minDiff = 999;
-        r.headerItems.forEach(h => {
-          const diff = Math.abs(v.x - h.transform[4]);
-          if (diff < minDiff) {
-            minDiff = diff;
-            closestCol = h.str.trim();
-          }
-        });
+        const rawItemStr = v.str.trim();
+        if (!rawItemStr) return;
 
-        if (minDiff <= 18 && DIALSIST_COL_MAP[closestCol]) {
-          const key = DIALSIST_COL_MAP[closestCol];
-          const rawStr = v.str.trim();
+        // Divide eventuais tokens concatenados pelo PDF.js (ex: "1,95 944,7")
+        const tokens = rawItemStr.includes(' ')
+          ? rawItemStr.split(/\s+/).filter(Boolean)
+          : [rawItemStr];
+
+        let cursor = 0;
+        tokens.forEach(tok => {
+          const startIdx = tokens.length > 1 ? rawItemStr.indexOf(tok, cursor) : 0;
+          if (tokens.length > 1) cursor = startIdx + tok.length;
+
+          const subLeft = tokens.length > 1
+            ? v.x + ((v.width || 0) * startIdx / rawItemStr.length)
+            : v.x;
+          const subRight = tokens.length > 1
+            ? v.x + ((v.width || 0) * (startIdx + tok.length) / rawItemStr.length)
+            : v.x + (v.width || 0);
+          const vc = (subLeft + subRight) / 2;
+
+          let col = r.headerCols.find(c => vc >= c.left - 3 && vc < c.nextLeft - 2);
+          if (!col) {
+            let bestCol = null;
+            let minDiff = Infinity;
+            r.headerCols.forEach(c => {
+              const diff = Math.abs(vc - c.center);
+              if (diff < minDiff) {
+                minDiff = diff;
+                bestCol = c;
+              }
+            });
+            if (minDiff <= 18) col = bestCol;
+          }
+
+          const key = col ? DIALSIST_COL_MAP[col.name] : null;
+          if (!key) return;
 
           // Sorologias qualitativas
           if (['hbsag', 'antiHbs', 'antiHcv', 'hiv'].includes(key)) {
-            if (rawStr === 'NR') exames[key] = 'Não Reagente';
-            else if (rawStr === 'R') exames[key] = 'Reagente';
-            else if (rawStr === 'IN') exames[key] = 'Indeterminado';
+            const rawUpper = tok.toUpperCase();
+            if (rawUpper === 'NR') exames[key] = 'Não Reagente';
+            else if (rawUpper === 'R') exames[key] = 'Reagente';
+            else if (rawUpper === 'IN') exames[key] = 'Indeterminado';
           } else {
-            const num = parseFloat(rawStr.replace(',', '.'));
-            if (!isNaN(num) && exames[key] === undefined) {
+            const num = parseExamNumber(tok);
+            if (num !== null && !isNaN(num)) {
               exames[key] = num;
             }
           }
-        }
+        });
       });
     });
 

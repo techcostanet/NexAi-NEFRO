@@ -1,5 +1,15 @@
 export const SYSTEM_CHANGELOG = [
   {
+    "version": "1.1.136",
+    "date": "18/12/2026",
+    "title": "Correção do parser Mapa Exames Dialsist (Cálcio, colunas mistas e sorologias)",
+    "highlights": [
+      "Mapeamento case-insensitive de todas as 33 colunas do Dialsist (CaS, Cr, Glic, Hem G, Ferrit, Istr, Falc, Alb, VitD, Alu e HBsAg)",
+      "Alinhamento geométrico por intervalo de coluna evitando troca HBsAg/Anti-HBs e perda de Anti-HBs Reagente",
+      "Leitura correta de separador de milhar brasileiro via parseExamNumber"
+    ]
+  },
+  {
     "version": "1.1.135",
     "date": "04/12/2026",
     "title": "Memoria persistente de laboratorios no Firestore, blindagem definitiva do par...",

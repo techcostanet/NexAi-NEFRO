@@ -2,6 +2,12 @@
 
 Todas as alterações, melhorias e correções deste projeto são documentadas neste arquivo de forma cronológica e versionada.
 
+## [1.1.136] - 2026-12-18
+### Alterações
+- Corrige mapeamento case-insensitive de todas as 33 colunas no parser Mapa Exames Dialsist (incluindo CaS, Cr, Glic, Hem G, Ferrit, Istr, Falc, Alb, VitD, Alu e HBsAg)
+- Corrige alinhamento geométrico horizontal por intervalo de coluna no Dialsist, resolvendo troca HBsAg/Anti-HBs e perda de Anti-HBs Reagente
+- Aplica parseExamNumber para suportar separador de milhar brasileiro (ex: 7.540,0) no parser Dialsist
+
 ## [1.1.135] - 2026-12-05
 ### Alterações
 - Memoria persistente de laboratorios no Firestore, blindagem definitiva do parser Labicon e mesclagem inteligente por data
