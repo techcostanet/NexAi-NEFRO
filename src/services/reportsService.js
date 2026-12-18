@@ -215,6 +215,7 @@ export const REPORTS_CATALOG = [
       { id: 'pth', header: 'PTH', width: 14 },
       { id: 'fa', header: 'FA (U/L)', width: 12 },
       { id: 'vitD', header: 'Vit D', width: 12 },
+      { id: 'aluminio', header: 'Al (µg/L)', width: 12 },
       { id: 'statusDMO', header: 'Avaliação DMO', width: 20 },
       { id: 'quelanteEmUso', header: 'Quelante', width: 20 }
     ]
@@ -1142,6 +1143,7 @@ export function generateReportData(reportId, filteredPatients = [], auditLogs = 
           pth: pth ? `${pth} pg/mL` : 'N/I',
           fa: ex.fa ? `${ex.fa} U/L` : 'N/I',
           vitD: ex.vitD ? `${ex.vitD} ng/mL` : 'N/I',
+          aluminio: (ex.aluminio !== undefined && ex.aluminio !== null && ex.aluminio !== '') ? `${ex.aluminio} µg/L` : 'N/I',
           statusDMO: statusDmo,
           quelanteEmUso: quelante ? `${quelante.nome} (${quelante.dosagem || ''})` : 'Nenhum'
         };

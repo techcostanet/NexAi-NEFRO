@@ -299,6 +299,19 @@ export function evaluateExam(examKey, rawValue) {
       return { ...EXAM_STATUS_STYLES.ruim, numValue: num };
     }
 
+    // Alumínio Sérico / Al (Meta em HD - Anual: < 30 µg/L; Atenção: 30-60; Crítico: > 60)
+    case 'aluminio':
+    case 'alu':
+    case 'al': {
+      if (num < 30) {
+        return { ...EXAM_STATUS_STYLES.bom, numValue: num };
+      }
+      if (num >= 30 && num <= 60) {
+        return { ...EXAM_STATUS_STYLES.medio, numValue: num };
+      }
+      return { ...EXAM_STATUS_STYLES.ruim, numValue: num };
+    }
+
     default:
       return { ...EXAM_STATUS_STYLES.neutro, numValue: num };
   }

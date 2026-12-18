@@ -2,6 +2,12 @@
 
 Todas as alterações, melhorias e correções deste projeto são documentadas neste arquivo de forma cronológica e versionada.
 
+## [1.1.137] - 2026-12-18
+### Alterações
+- Adiciona suporte completo ao exame anual de Alumínio Sérico (Al / Alu em µg/L) no formulário manual (Metabolismo Ósseo), prontuário, histórico, gráfico de tendência, evolução mensal, relatórios e exportação XLSX
+- Define metas nefrológicas do Alumínio (Al < 30 µg/L na meta, 30–60 atenção, > 60 crítico) e consolidação cumulativa no Firestore
+- Amplia reconhecimento de siglas e formatos (< 10,0 µg/L, mcg/L, Al, Alu) nos importadores Labicon, Dialsist, Pardini, PDF e planilhas
+
 ## [1.1.136] - 2026-12-18
 ### Alterações
 - Corrige mapeamento case-insensitive de todas as 33 colunas no parser Mapa Exames Dialsist (incluindo CaS, Cr, Glic, Hem G, Ferrit, Istr, Falc, Alb, VitD, Alu e HBsAg)

@@ -35,6 +35,7 @@ export const BIOMARKERS_CONFIG = [
   { key: 'fa', label: 'Fosfatase Alcalina', shortLabel: 'FA', unit: 'U/L', targetMin: 40, targetMax: 130, targetText: '40 a 130 U/L' },
   { key: 'fosforo', label: 'Fósforo', shortLabel: 'Fósforo', unit: 'mg/dL', targetMin: 3.5, targetMax: 5.5, targetText: '3.5 a 5.5 mg/dL' },
   { key: 'ca', label: 'Cálcio Total', shortLabel: 'Cálcio', unit: 'mg/dL', targetMin: 8.5, targetMax: 10.2, targetText: '8.5 a 10.2 mg/dL' },
+  { key: 'aluminio', label: 'Alumínio Sérico', shortLabel: 'Al', unit: 'µg/L', targetMin: 0, targetMax: 30, targetText: '< 30 µg/L (Anual)' },
   { key: 'k', label: 'Potássio', shortLabel: 'Potássio', unit: 'mEq/L', targetMin: 3.5, targetMax: 5.5, targetText: '3.5 a 5.5 mEq/L' },
   { key: 'hco3', label: 'Bicarbonato', shortLabel: 'HCO₃⁻', unit: 'mEq/L', targetMin: 22, targetMax: 26, targetText: '22 a 26 mEq/L' },
   { key: 'ktv', label: 'Kt/V Daugirdas', shortLabel: 'Kt/V', unit: '', targetMin: 1.20, targetMax: 2.20, targetText: '≥ 1.20' },
@@ -53,6 +54,7 @@ export const DEFAULT_COLUMN_ORDER = [
   'ist_ferritina',
   'pth_fa',
   'p_ca',
+  'aluminio',
   'k_hco3',
   'ktv_ur',
   'alb_pcr',
@@ -163,6 +165,18 @@ export const EXAM_COLUMNS_DEFINITION = {
           <span style={{ color: '#cbd5e1' }}>/</span>
           <ExamBadge examKey="ca" value={item.ca} />
         </div>
+      </td>
+    )
+  },
+  aluminio: {
+    id: 'aluminio',
+    label: 'Al',
+    groupName: 'Alumínio Sérico (Anual)',
+    bioKeys: ['aluminio'],
+    renderHeader: () => <th key="col-aluminio" style={{ padding: '0.65rem 0.8rem', color: '#475569' }} title="Alumínio Sérico (Al) - Meta: < 30 µg/L (Anual)">Al</th>,
+    renderCell: (item, idx) => (
+      <td key={`cell-aluminio-${idx}`} style={{ padding: '0.65rem 0.8rem', whiteSpace: 'nowrap' }}>
+        <ExamBadge examKey="aluminio" value={item.aluminio} title="Alumínio Sérico (µg/L) - Meta: < 30 µg/L (Anual)" />
       </td>
     )
   },

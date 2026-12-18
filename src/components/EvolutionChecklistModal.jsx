@@ -71,6 +71,7 @@ export default function EvolutionChecklistModal({
     { key: 'fosforo', label: 'Fósforo', unit: 'mg/dL' },
     { key: 'fa', label: 'FA', unit: 'U/L' },
     { key: 'vitD', label: 'Vit D', unit: 'ng/mL' },
+    { key: 'aluminio', label: 'Alumínio (Al)', unit: 'µg/L' },
     { key: 'ktv', label: 'Kt/V', unit: '' },
     { key: 'ur', label: 'URR', unit: '%' },
     { key: 'ureiaPre', label: 'Ureia Pré', unit: 'mg/dL' },

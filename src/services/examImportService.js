@@ -46,7 +46,7 @@ export const EXAM_ALIASES = {
   hba1c: ['hba1c', 'hemoglobina glicada', 'a1c', 'hb a1c', 'hemoglobina glicada - hba1c', 'hemoglobina glicada a1c', 'hemoglobina glicada a1', 'hemoglobina glicada (hba1c)', 'hemoglobina glicada (a1'],
   tgp: ['tgp', 'alt', 'transaminase glutamico piruvica', 'transaminase piruvica', 'alanina aminotransferase', 'alt/tgp', 'alt tgp', 'transaminase glutamico piruvica- tgp', 'transaminase glutamico piruvica - tgp'],
   tgo: ['tgo', 'ast', 'transaminase glutamico oxalacetica', 'transaminase oxalacetica', 'aspartato aminotransferase', 'ast/tgo', 'ast tgo'],
-  aluminio: ['aluminio', 'aluminio serico', 'al'],
+  aluminio: ['aluminio', 'aluminio serico', 'al', 'alu', 'alum', 'al serico', 'dosagem de aluminio', 'aluminio no soro', 'aluminio plasmatico'],
   leucocitos: ['leucocitos', 'serie branca leucocitos', 'leucocitos totais'],
   hemacias: ['hemacias', 'eritrocitos', 'serie vermelha hemacias'],
   plaquetas: ['plaquetas', 'contagem de plaquetas', 'plaquetas totais'],
@@ -191,8 +191,8 @@ export function matchHeaderToExamKey(headerName) {
     return 'hiv';
   }
 
-  // Alumínio
-  if (norm.includes('aluminio')) {
+  // Alumínio (Anual)
+  if (norm.includes('aluminio') || norm === 'alu' || norm === 'al' || norm === 'alum') {
     return 'aluminio';
   }
 
@@ -738,6 +738,9 @@ export function parseDialsistExamMap(pagesLines, patientsList = [], detectedGlob
     'CAXP': 'caxp',
     'PTH': 'pth',
     'ALU': 'aluminio',
+    'AL': 'aluminio',
+    'ALUM': 'aluminio',
+    'ALUMINIO': 'aluminio',
     'FALC': 'fa',
     'CR': 'creatinina',
     'U1': 'ureiaPre',
@@ -1423,6 +1426,11 @@ export function parseLabiconReport(pagesLines, patientsList = [], detectedGlobal
 
       // 7. Captura de Resultados do exame ativo
       if (activeExamKey) {
+        const isLabiconRefLine =
+          normLine.includes('REFERENCIA') ||
+          normLine.startsWith('REF:') ||
+          normLine.startsWith('REF ');
+
         if (SERO_KEYS.has(activeExamKey)) {
           const seroVal = parseSerologyValue(line, activeExamKey);
           if (seroVal) {
@@ -1434,7 +1442,9 @@ export function parseLabiconReport(pagesLines, patientsList = [], detectedGlobal
           }
         }
 
-        const matchRes = line.match(/(?:Resultado|Valor|Hemoglobina|Hemat[oó]crito)[.:_\s]+([0-9]+[.,]?[0-9]*)/i);
+        const matchRes = !isLabiconRefLine
+          ? line.match(/(?:Resultado|Valor|Hemoglobina|Hemat[oó]crito)[.:_\s]+(?:(?:inferior|menor)\s+a\s+|[<>≤≥]\s*)?([0-9]+[.,]?[0-9]*)/i)
+          : null;
         if (matchRes) {
           const val = parseExamNumber(matchRes[1]);
           if (val !== null) {
@@ -1447,7 +1457,9 @@ export function parseLabiconReport(pagesLines, patientsList = [], detectedGlobal
         }
 
         // Se a linha começar diretamente com valor e unidade
-        const matchDirect = line.trim().match(/^([0-9]+[.,]?[0-9]*)\s*(?:g\s*\/\s*d[lL]|mg\s*\/\s*d[lL]|mcg\s*\/\s*d[lL]|mcg\s*\/\s*[lL]|ng\s*\/\s*m[lL]|pg\s*\/\s*m[lL]|m[eE]q\s*\/\s*[lL]|U\s*\/\s*[lL]|%)/i);
+        const matchDirect = !isLabiconRefLine
+          ? line.trim().match(/^(?:[<>≤≥]\s*)?([0-9]+[.,]?[0-9]*)\s*(?:g\s*\/\s*d[lL]|mg\s*\/\s*d[lL]|mcg\s*\/\s*d[lL]|mcg\s*\/\s*[lL]|[µμu]g\s*\/\s*d?[lL]|ng\s*\/\s*m[lL]|pg\s*\/\s*m[lL]|m[eE]q\s*\/\s*[lL]|U\s*\/\s*[lL]|%)/i)
+          : null;
         if (matchDirect) {
           const val = parseExamNumber(matchDirect[1]);
           if (val !== null) {
@@ -2142,6 +2154,15 @@ export async function parsePdfFile(file, patientsList = []) {
           if (matchCr && currentReport.exames.creatinina === undefined) {
             const v = parseExamNumber(matchCr[1]);
             if (v !== null) currentReport.exames.creatinina = v;
+          }
+
+          // Alumínio Sérico (Al - Anual)
+          if (!normLine.includes('referencia')) {
+            const matchAlu = line.match(/(?:^|\b)Alum[ií]nio(?:\s*S[eé]rico)?[.:_\s]+(?:(?:inferior|menor)\s+a\s+|[<>≤≥]\s*)?([0-9]+[.,]?[0-9]*)/i);
+            if (matchAlu && currentReport.exames.aluminio === undefined) {
+              const v = parseExamNumber(matchAlu[1]);
+              if (v !== null) currentReport.exames.aluminio = v;
+            }
           }
 
           // Leucócitos

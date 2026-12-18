@@ -1,5 +1,15 @@
 export const SYSTEM_CHANGELOG = [
   {
+    "version": "1.1.137",
+    "date": "18/12/2026",
+    "title": "Adiciona exame anual de Alumínio (Al) no cadastro, importação e histórico",
+    "highlights": [
+      "Campo de Alumínio (Al) em Metabolismo Ósseo com meta anual < 30 µg/L no formulário manual e prontuário",
+      "Importação automática por siglas Al / Alu / Alumínio em PDFs (Dialsist, Labicon, Pardini) e planilhas Excel",
+      "Integração na tabela de histórico, tendência, evolução mensal, relatórios clínicos e exportação do sistema"
+    ]
+  },
+  {
     "version": "1.1.136",
     "date": "18/12/2026",
     "title": "Correção do parser Mapa Exames Dialsist (Cálcio, colunas mistas e sorologias)",

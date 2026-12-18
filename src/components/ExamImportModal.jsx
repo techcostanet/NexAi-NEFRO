@@ -748,7 +748,7 @@ export default function ExamImportModal({
                                   pth: 'PTH', ferritina: 'Ferritina', ist: 'IST',
                                   vitD: 'Vit D', fa: 'FA', ktv: 'Kt/V',
                                   creatinina: 'Creat.', albumina: 'Alb.', proteinasTotais: 'Prot. Tot.', pcr: 'PCR',
-                                  ferro: 'Ferro', transferrina: 'Transf.', aluminio: 'Alumínio',
+                                  ferro: 'Ferro', transferrina: 'Transf.', aluminio: 'Alumínio (Al)',
                                   colesterol: 'Colest.', hdl: 'HDL', ldl: 'LDL', triglicerides: 'Triglic.',
                                   tsh: 'TSH', t4: 'T4 Livre', acidoUrico: 'Ác. Úrico',
                                   leucocitos: 'Leucóc.', plaquetas: 'Plaquetas',

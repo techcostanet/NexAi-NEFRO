@@ -34,6 +34,7 @@ export default function ExamFormModal({ isOpen, onClose, patientId, examToEdit, 
     ca: '',
     vitD: '',
     fa: '',
+    aluminio: '',
     
     // Eletrólitos & Ácido-Básico
     k: '',
@@ -88,6 +89,7 @@ export default function ExamFormModal({ isOpen, onClose, patientId, examToEdit, 
         ca: examToEdit.ca !== undefined && examToEdit.ca !== null ? examToEdit.ca : '',
         vitD: examToEdit.vitD !== undefined && examToEdit.vitD !== null ? examToEdit.vitD : '',
         fa: examToEdit.fa !== undefined && examToEdit.fa !== null ? examToEdit.fa : '',
+        aluminio: examToEdit.aluminio !== undefined && examToEdit.aluminio !== null ? examToEdit.aluminio : '',
         
         k: examToEdit.k !== undefined && examToEdit.k !== null ? examToEdit.k : '',
         na: examToEdit.na !== undefined && examToEdit.na !== null ? examToEdit.na : '',
@@ -128,6 +130,7 @@ export default function ExamFormModal({ isOpen, onClose, patientId, examToEdit, 
         ca: '',
         vitD: '',
         fa: '',
+        aluminio: '',
         k: '',
         na: '',
         hco3: '',
@@ -188,6 +191,7 @@ export default function ExamFormModal({ isOpen, onClose, patientId, examToEdit, 
         ca: parseNumber(formData.ca),
         vitD: parseNumber(formData.vitD),
         fa: parseNumber(formData.fa),
+        aluminio: parseNumber(formData.aluminio),
         
         // Eletrólitos
         k: parseNumber(formData.k),
@@ -462,6 +466,20 @@ export default function ExamFormModal({ isOpen, onClose, patientId, examToEdit, 
                   onChange={(e) => setFormData(prev => ({ ...prev, fa: e.target.value }))}
                 />
                 <span className="text-xs text-muted" style={{ fontSize: '0.68rem' }}>Meta: 40 - 130</span>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold mb-1 block" style={{ color: '#78350f' }}>
+                  Alumínio (Al)
+                </label>
+                <input 
+                  type="text" 
+                  className="input-field" 
+                  placeholder="µg/L (Ex: 12)"
+                  value={formData.aluminio}
+                  onChange={(e) => setFormData(prev => ({ ...prev, aluminio: e.target.value }))}
+                />
+                <span className="text-xs text-muted" style={{ fontSize: '0.68rem' }}>Meta: &lt; 30 µg/L • Anual</span>
               </div>
             </div>
           </div>

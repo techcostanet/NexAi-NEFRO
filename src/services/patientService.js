@@ -395,7 +395,7 @@ export async function savePatient(patientData) {
 export function consolidatePatientExams(historicoExames = [], fallbackExames = {}) {
   const EXAM_KEYS = [
     'hb', 'ht', 'ist', 'ferritina', 'ferro', 'transferrina', 'leucocitos', 'plaquetas',
-    'pth', 'fosforo', 'ca', 'vitD', 'fa',
+    'pth', 'fosforo', 'ca', 'vitD', 'fa', 'aluminio',
     'k', 'na', 'hco3',
     'ktv', 'ureiaPre', 'ureiaPos', 'ur',
     'creatinina', 'albumina', 'pcr',
@@ -409,6 +409,9 @@ export function consolidatePatientExams(historicoExames = [], fallbackExames = {
     calcio: 'ca',
     vitaminaD: 'vitD',
     fosfAlcalina: 'fa',
+    aluminioSerico: 'aluminio',
+    alu: 'aluminio',
+    al: 'aluminio',
     potassio: 'k',
     sodio: 'na',
     bicarbonato: 'hco3',

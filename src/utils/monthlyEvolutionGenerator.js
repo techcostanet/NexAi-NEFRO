@@ -421,6 +421,7 @@ function buildSectionBlock(sectionId, num, ctx) {
       const fosforo = consolidated.fosforo;
       const fa = consolidated.fa || consolidated.fosfAlcalina;
       const vitD = consolidated.vitD || consolidated.vitaminaD;
+      const aluminio = consolidated.aluminio ?? consolidated.alu ?? consolidated.al;
 
       let dmoTxt = [];
       if (pth) dmoTxt.push(`PTH: ${pth} pg/mL${formatDateSuffix('pth')}`);
@@ -428,6 +429,7 @@ function buildSectionBlock(sectionId, num, ctx) {
       if (fosforo) dmoTxt.push(`Fósforo: ${fosforo} mg/dL${formatDateSuffix('fosforo')}`);
       if (fa) dmoTxt.push(`Fosfatase Alcalina: ${fa} U/L${formatDateSuffix('fa') || formatDateSuffix('fosfAlcalina')}`);
       if (vitD) dmoTxt.push(`Vitamina D (25-OH): ${vitD} ng/mL${formatDateSuffix('vitD') || formatDateSuffix('vitaminaD')}`);
+      if (aluminio !== undefined && aluminio !== null && aluminio !== '') dmoTxt.push(`Alumínio (Al): ${aluminio} µg/L${formatDateSuffix('aluminio')}`);
 
       if (dmoTxt.length > 0) {
         t += `• Parâmetros laboratoriais: ${dmoTxt.join(' | ')}.\n`;
@@ -465,6 +467,17 @@ function buildSectionBlock(sectionId, num, ctx) {
         const pNum = parseFloat(String(fosforo).replace(',', '.'));
         if (pNum > 5.5) {
           t += `• Avaliação do Fósforo: Hiperfosfatemia (${fosforo} mg/dL, meta 3.5 a 5.5 mg/dL); reforçadas orientações de restrição dietética e otimização da posologia do quelante de fósforo.\n`;
+        }
+      }
+
+      if (aluminio !== undefined && aluminio !== null && aluminio !== '') {
+        const alNum = parseFloat(String(aluminio).replace(',', '.'));
+        if (!isNaN(alNum)) {
+          if (alNum > 60) {
+            t += `• Avaliação do Alumínio (Al): Nível crítico (${aluminio} µg/L, meta < 30 µg/L); alerta para intoxicação alumínica, revisar tratamento de água e considerar investigação com teste da desferroxamina (DFO).\n`;
+          } else if (alNum >= 30) {
+            t += `• Avaliação do Alumínio (Al): Nível elevado (${aluminio} µg/L, meta < 30 µg/L); avaliar realização do teste da desferroxamina (DFO) e checar qualidade da água da diálise.\n`;
+          }
         }
       }
       t += `\n`;
@@ -572,7 +585,9 @@ function buildSectionBlock(sectionId, num, ctx) {
       const pTxt = consolidated.fosforo ? `Fósforo: ${consolidated.fosforo} mg/dL${formatDateSuffix('fosforo')}` : null;
       const faTxt = (consolidated.fa || consolidated.fosfAlcalina) ? `FA: ${consolidated.fa || consolidated.fosfAlcalina} U/L${formatDateSuffix('fa') || formatDateSuffix('fosfAlcalina')}` : null;
       const vitDTxt = (consolidated.vitD || consolidated.vitaminaD) ? `Vit D: ${consolidated.vitD || consolidated.vitaminaD} ng/mL${formatDateSuffix('vitD') || formatDateSuffix('vitaminaD')}` : null;
-      const dmoPartes = [pthTxt, caTxt, pTxt, faTxt, vitDTxt].filter(Boolean);
+      const alVal = consolidated.aluminio ?? consolidated.alu ?? consolidated.al;
+      const alTxt = (alVal !== undefined && alVal !== null && alVal !== '') ? `Al: ${alVal} µg/L${formatDateSuffix('aluminio')}` : null;
+      const dmoPartes = [pthTxt, caTxt, pTxt, faTxt, vitDTxt, alTxt].filter(Boolean);
       if (dmoPartes.length > 0) {
         linhas.push(`• Metabolismo Ósseo: ${dmoPartes.join(' | ')}`);
       }
